@@ -143,6 +143,8 @@ test("fase 2: gereedschap kopen, auto stelen, reizen en smokkelen", async ({ pag
   await page.goto("/smokkelen");
   await page.getByRole("button", { name: "Kopen" }).first().click();
   await expect(page.getByRole("status").first()).toContainText("Bier gekocht");
+  await page.getByRole("button", { name: "Verkopen" }).first().click();
+  await expect(page.getByRole("status").first()).toContainText("Bier verkocht");
   await page.goto("/winkel");
   await page.getByRole("button", { name: "Kopen: Schroevendraaier" }).click();
   await expect(page.getByRole("status")).toContainText("Schroevendraaier gekocht");

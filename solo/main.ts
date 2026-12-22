@@ -3,14 +3,20 @@
  * dus gelijk aan het echte spel. Hier is geen server: valsspelen kan, samen spelen niet.
  */
 import { SCENES, carArt, itemArt, type Scene } from "@/art";
-import { BOTS, CAR_THEFT, CARS, COOLDOWNS, COUNTRIES, CRIME, CRIMES, GOODS, JAIL, KIDNAPS, PIMP, PLANES, PLAYER_TYPES, RANKS, SMUGGLE, START, TOOLS, type CooldownAction } from "@/config/balance";
+import {
+  ATTACK, BOTS, BOUNTY, CAR_THEFT, CARS, COOLDOWNS, COUNTRIES, CRIME, CRIMES, DEFENSES, DETECTIVE, FACTORY, GOODS, GUARDS, HOMES, JAIL, KIDNAPS, MURDER, PIMP, PLANES,
+  PLAYER_TYPES, POLICE, PROTECTION, RANGE, RANKS, SMUGGLE, START, TOOLS, WEAPONS, type CooldownAction,
+} from "@/config/balance";
 import { SITE } from "@/config/site";
 import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
+import {
+  attackChanceBp, bountyCost, bulletsNeeded, divideEstate, healPrice, homeOf, lootOf, murderPointsFor, policeChanceBp, protectionSeconds, rankAllowsMurder, weaponPower, weaponPrice, woundedHealth,
+} from "@/game/combat";
 import { crimeChanceBp, crimesOf, rollCrime, type CrimeKind } from "@/game/crime";
 import { formatChance, formatDateTime, formatDuration, formatMoney, formatNumber } from "@/game/format";
 import { breakoutChanceBp, breakoutExperience, breakoutRank, buyoutPrice } from "@/game/jail";
 import { parseAmount } from "@/game/money";
-import { between, chance, secureRng as rng, type Rng } from "@/game/random";
+import { between, betweenMoney, chance, secureRng as rng, type Rng } from "@/game/random";
 import { rankProgress } from "@/game/ranks";
 import { bestPlane, pimpIncome, pimpLimit, pimpPerAction, roomFor, travelSeconds } from "@/game/trade";
 
@@ -21,7 +27,11 @@ interface P {
   name: string; type: Type; bot: boolean; cash: bigint; bank: bigint; points: number; jail: number; why: string; stats: Record<string, Stat>;
   country: string; cd: Partial<Record<CooldownAction, number>>; items: Record<string, number>; cars: Car[];
   pimp: { street: number; windows: number; at: number }; breakout: { bp: number; at: number }; smuggleHour: number;
+  health: number; power: number; bullets: number; murderBp: number; murderPoints: number; deaths: number; home: string; guards: number;
+  protectedUntil: number; newcomerUntil: number; hiddenUntil: number; heir: string;
 }
+interface Bounty { id: number; placer: string; target: string; amount: bigint; anonymous: boolean; known: boolean }
+interface Detective { target: string; ends: number; found: number }
 interface State {
   v: 1;
   players: P[]; // [0] ben jij
@@ -31,6 +41,12 @@ interface State {
   created: bigint;
   prices: { hour: number; list: Record<string, number> };
   nextCar: number;
+  /** Kogels per land, en de laatste ronde van 5 minuten. */
+  factory: { round: number; stock: Record<string, number> };
+  police: { round: number; killed: Record<string, number> };
+  bounties: Bounty[];
+  detectives: Detective[];
+  fights: { at: number; text: string; mine: boolean }[];
   owner: { on: boolean; noWait: boolean; always: boolean; used: boolean };
   tick: number;
 }
@@ -39,6 +55,9 @@ const KEY = "nachthaven-solo";
 const TICK = 15_000;
 const $ = <T extends HTMLElement>(q: string) => document.querySelector<T>(q)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const fighter = (newcomerUntil: number) => ({
+  health: 100, power: 0, bullets: 0, murderBp: 0, murderPoints: 0, deaths: 0, home: "geen", guards: 0, protectedUntil: 0, newcomerUntil, hiddenUntil: 0, heir: "",
+});
 const pack = (s: State) => JSON.stringify(s, (_, v) => (typeof v === "bigint" ? `${v}n` : v));
 const unpack = (text: string): State => {
   const s = JSON.parse(text, (_, v) => (typeof v === "string" && /^-?\d+n$/.test(v) ? BigInt(v.slice(0, -1)) : v));
@@ -47,7 +66,13 @@ const unpack = (text: string): State => {
   s.prices ??= { hour: 0, list: {} };
   s.nextCar ??= 1;
   s.owner ??= { on: false, noWait: false, always: false, used: false };
+  s.factory ??= { round: 0, stock: {} };
+  s.police ??= { round: 0, killed: {} };
+  s.bounties ??= [];
+  s.detectives ??= [];
+  s.fights ??= [];
   for (const p of s.players) {
+    if (p.health === undefined) Object.assign(p, fighter(p.bot ? 0 : Date.now() + PROTECTION.newcomerHours * 3_600_000));
     p.cd ??= p.ready ? { crime: p.ready } : {};
     p.country ??= START.country;
     p.items ??= {};
@@ -84,10 +109,12 @@ function save() {
 
 type Result = [tone: "goed" | "slecht" | "mist", text: string];
 const no = (text: string): Result => ["slecht", text];
+const POOR = "Je hebt niet genoeg contant geld.";
 
 const newPlayer = (name: string, type: Type, bot: boolean, at: number): P => ({
   name, type, bot, cash: START.cash, bank: 0n, points: 0, jail: 0, why: "", stats: {},
   country: START.country, cd: {}, items: {}, cars: [], pimp: { street: 0, windows: 0, at }, breakout: { bp: 0, at: 0 }, smuggleHour: 0,
+  ...fighter(bot ? 0 : at + PROTECTION.newcomerHours * 3_600_000),
 });
 const statOf = (p: P, id: string) => (p.stats[id] ??= { attempts: 0, successes: 0, jailed: 0, loot: 0n });
 const owned = (p: P) => (id: string) => p.items[id] ?? 0;
@@ -185,16 +212,21 @@ function steal(s: State, p: P, at: number): Result {
 function buy(s: State, p: P, at: number, id: string): Result {
   const plane = PLANES.find((x) => x.id === id);
   const model = carModel(id);
-  const item = model ?? plane ?? TOOLS.find((x) => x.id === id);
+  const weapon = WEAPONS.find((x) => x.id === id);
+  const gear = weapon ?? DEFENSES.find((x) => x.id === id);
+  const item = model ?? plane ?? gear ?? TOOLS.find((x) => x.id === id);
   const stop = blocked(s, p, at);
   if (!item || stop) return stop ?? no("Dit is niet te koop.");
   if (plane && owned(p)(id)) return no("Dit vliegtuig heb je al.");
   if (model && p.cars.length >= CAR_THEFT.garageSize) return no("Je garage is vol. Verkoop eerst een auto.");
-  if (p.cash < item.price) return no("Je hebt niet genoeg contant geld.");
-  cash(s, p, at, item.name, -item.price);
+  const price = weapon ? weaponPrice(item.price, p.type) : item.price;
+  if (p.cash < price) return no(POOR);
+  cash(s, p, at, item.name, -price);
   if (model) p.cars.unshift({ id: s.nextCar++, model: id, damage: 0, country: p.country });
   else give(p, id, 1);
-  return ["goed", `${item.name} gekocht voor ${formatMoney(item.price)}.`];
+  const power = weapon ? weaponPower(weapon.power, p.type) : (gear?.power ?? 0);
+  p.power += power;
+  return ["goed", `${item.name} gekocht voor ${formatMoney(price)}.${power ? ` Je power stijgt met ${formatNumber(power)}.` : ""}`];
 }
 
 function handleCar(s: State, p: P, at: number, id: number, what: "sell" | "repair"): Result {
@@ -243,7 +275,7 @@ function help(s: State, p: P, at: number, name: string, how: "breakout" | "buyou
 }
 
 function travel(s: State, p: P, at: number, country: string): Result {
-  const stop = blocked(s, p, at, "travel");
+  const stop = blocked(s, p, at, "travel") ?? inHiding(p, at);
   if (stop) return stop;
   if (!(COUNTRIES as readonly string[]).includes(country) || p.country === country) return no("Kies een ander land.");
   const seconds = travelSeconds(owned(p));
@@ -305,9 +337,236 @@ function pimp(s: State, p: P, at: number): Result {
   return ["goed", `${found} ${found === 1 ? "persoon werkt" : "personen werken"} nu ook voor jou.${paid(net)}${rise(p, PIMP.rankPoints)}`];
 }
 
+// --- Strijd ----------------------------------------------------------------
+
+const inHiding = (p: P, at: number): Result | null => (p.hiddenUntil > at ? no(`Je bent ondergedoken, nog ${formatDuration((p.hiddenUntil - at) / 1_000)}. Kom eerst tevoorschijn.`) : null);
+const byName = (s: State, name: string) => s.players.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+function fight(s: State, at: number, text: string, mine: boolean) {
+  s.fights.unshift({ at, text, mine });
+  s.fights.length = Math.min(s.fights.length, 20);
+}
+
+function attack(s: State, p: P, at: number, name: string): Result {
+  const t = byName(s, name);
+  const stop = blocked(s, p, at) ?? inHiding(p, at);
+  if (!t || t === p || stop) return stop ?? no("Kies een andere speler.");
+  if (t.power >= p.power) return no(`${t.name} staat niet onder je op de powerlijst.`);
+  if (t.newcomerUntil > at) return no(`${t.name} is nog beschermd als nieuwkomer.`);
+  if (t.protectedUntil > at) return no(`${t.name} heeft bescherming.`);
+  if (t.hiddenUntil > at) return no(`${t.name} is ondergedoken.`);
+  const early = blocked(s, p, at, "attack");
+  if (early) return early;
+  wait(s, p, at, "attack");
+  p.newcomerUntil = 0;
+  if (!chance(luck(s, p), attackChanceBp(p.power, t.power))) {
+    const damage = between(rng, ATTACK.failDamage.min, ATTACK.failDamage.max);
+    p.health = Math.max(1, p.health - damage);
+    fight(s, at, `${p.name} viel ${t.name} aan, zonder succes`, !p.bot || !t.bot);
+    return no(`${t.name} slaat je aanval af. Je verliest ${damage}% gezondheid.`);
+  }
+  const loot = lootOf(t.cash, between(rng, ATTACK.lootBp.min, ATTACK.lootBp.max));
+  if (loot > 0n) {
+    book(s, t, at, `Attack door ${p.name}`, false, -loot);
+    book(s, p, at, `Attack op ${t.name}`, false, loot);
+  }
+  t.protectedUntil = at + protectionSeconds(0) * 1_000;
+  fight(s, at, `${p.name} beroofde ${t.name}${!p.bot || !t.bot ? ` van ${formatMoney(loot)}` : ""}`, !p.bot || !t.bot);
+  return ["goed", `${loot > 0n ? `Gelukt. Je steelt ${formatMoney(loot)} van ${t.name}.` : `Gelukt, maar ${t.name} had geen contant geld.`}${rise(p, ATTACK.rankPoints)}`];
+}
+
+function die(s: State, killer: P, t: P, at: number): bigint {
+  const heir = t.heir ? byName(s, t.heir) : undefined;
+  const share = divideEstate(t.cash, t.bank, !!heir);
+  if (t.cash > 0n) book(s, t, at, `Vermoord door ${killer.name}`, false, -t.cash);
+  if (t.bank > 0n) book(s, t, at, `Vermoord door ${killer.name}`, true, -t.bank);
+  if (heir && share.heir > 0n) book(s, heir, at, `Testament van ${t.name}`, true, share.heir);
+  if (share.killer > 0n) book(s, killer, at, `Moord op ${t.name}`, false, share.killer);
+  s.created -= share.lost;
+  const { pimpen } = t.stats;
+  t.stats = pimpen ? { pimpen } : {};
+  Object.assign(t, {
+    points: 0, health: 100, bullets: 0, murderBp: 0, breakout: { bp: 0, at: 0 }, home: "geen", guards: 0, country: COUNTRIES[0], deaths: t.deaths + 1,
+    cars: [], items: {}, cd: {}, jail: 0, protectedUntil: 0, hiddenUntil: 0, newcomerUntil: at + PROTECTION.afterDeathHours * HOUR,
+  } satisfies Partial<P>);
+  return share.killer;
+}
+
+function murder(s: State, p: P, at: number, name: string, bullets: number): Result {
+  const t = byName(s, name);
+  const stop = blocked(s, p, at) ?? inHiding(p, at);
+  if (!t || t === p || stop) return stop ?? no("Deze speler bestaat niet.");
+  if (!Number.isInteger(bullets) || bullets < 1) return no("Vul een aantal kogels in, hoger dan nul.");
+  if (!rankAllowsMurder(p.points, t.points)) return no(`${t.name} staat twee of meer rangen boven je.`);
+  if (t.newcomerUntil > at) return no(`${t.name} is nog beschermd als nieuwkomer.`);
+  if (t.hiddenUntil > at || t.country !== p.country) return no(`Je kunt ${t.name} hier niet vinden.`);
+  const early = blocked(s, p, at, "shoot");
+  if (early) return early;
+  if (p.bullets < bullets) return no(`Je hebt maar ${formatNumber(p.bullets)} kogels.`);
+  wait(s, p, at, "shoot");
+  p.bullets -= bullets;
+  p.newcomerUntil = 0;
+  const mine = !p.bot || !t.bot;
+  const needed = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health }, p.murderBp);
+  if (bullets < needed) {
+    t.health = woundedHealth(t.health, bullets, needed);
+    fight(s, at, `${p.name} schoot op ${t.name}. ${t.name} leeft nog`, mine);
+    return no(`Niet genoeg kogels. ${t.name} leeft nog en heeft ${t.health}% gezondheid.`);
+  }
+  p.murderPoints += murderPointsFor(t.points);
+  const loot = die(s, p, t, at);
+  const open = s.bounties.filter((b) => b.target === t.name);
+  const bounty = open.reduce((n, b) => n + b.amount, 0n);
+  s.bounties = s.bounties.filter((b) => b.target !== t.name);
+  if (bounty > 0n) cash(s, p, at, `Premie voor ${t.name}`, bounty);
+  fight(s, at, `${p.name} vermoordde ${t.name}`, mine);
+  return ["goed", `${t.name} is dood. Je krijgt ${formatMoney(loot)}.${bounty > 0n ? ` Premie: ${formatMoney(bounty)}.` : ""}${rise(p, MURDER.rankPoints)}`];
+}
+
+/** Betaalt contant aan een put, of geeft een melding. */
+function pay(s: State, p: P, at: number, what: string, cost: bigint): Result | null {
+  const stop = blocked(s, p, at);
+  if (stop || p.cash < cost) return stop ?? no(POOR);
+  cash(s, p, at, what, -cost);
+  return null;
+}
+
+function hireDetective(s: State, p: P, at: number, name: string, hours: number): Result {
+  const t = byName(s, name);
+  if (!t || t === p) return no("Deze speler bestaat niet.");
+  if (!DETECTIVE.hours.some((h) => h === hours)) return no("Kies 1 tot 4 uur.");
+  const stop = pay(s, p, at, "Detective", DETECTIVE.pricePerHour * BigInt(hours));
+  if (stop) return stop;
+  const search = between(rng, DETECTIVE.searchMinutes.min, DETECTIVE.searchMinutes.max) * 60_000;
+  s.detectives.unshift({ target: t.name, ends: at + hours * HOUR, found: search <= hours * HOUR ? at + search : 0 });
+  s.detectives.length = Math.min(s.detectives.length, 10);
+  return ["goed", `De detective zoekt ${hours} uur naar ${t.name}. Vindt hij hem, dan volgt hij hem ${DETECTIVE.followHours} uur.`];
+}
+
+function buyBullets(s: State, p: P, at: number, amount: number): Result {
+  if (!Number.isInteger(amount) || amount < 1) return no("Vul een aantal in, hoger dan nul.");
+  if ((s.factory.stock[p.country] ?? 0) < amount) return no("Zoveel kogels liggen er niet in de fabriek.");
+  const stop = pay(s, p, at, `${amount} kogels`, FACTORY.price * BigInt(amount));
+  if (stop) return stop;
+  s.factory.stock[p.country]! -= amount;
+  p.bullets += amount;
+  return ["goed", `${formatNumber(amount)} kogels gekocht.`];
+}
+
+function practice(s: State, p: P, at: number): Result {
+  if (p.murderBp >= MURDER.maxExperienceBp) return no("Je moordervaring is al maximaal.");
+  if (p.bullets < RANGE.bullets) return no(`Je hebt ${RANGE.bullets} kogels nodig.`);
+  const stop = blocked(s, p, at, "range") ?? pay(s, p, at, "Schietbaan", RANGE.price);
+  if (stop) return stop;
+  wait(s, p, at, "range");
+  p.bullets -= RANGE.bullets;
+  p.murderBp = Math.min(MURDER.maxExperienceBp, p.murderBp + RANGE.gainBp);
+  return ["goed", `Raak. Je moordervaring is nu ${p.murderBp / 100}%.`];
+}
+
+const policeLeft = (s: State, at: number, country: string) => {
+  const round = Math.floor(at / (POLICE.roundSeconds * 1_000));
+  if (s.police.round !== round) s.police = { round, killed: {} };
+  return POLICE.agents - (s.police.killed[country] ?? 0);
+};
+function shootPolice(s: State, p: P, at: number): Result {
+  const stop = blocked(s, p, at) ?? inHiding(p, at);
+  if (stop) return stop;
+  if (p.health < POLICE.minHealth) return no("Je bent te zwaar gewond. Ga eerst naar het ziekenhuis.");
+  if (p.bullets < POLICE.bullets) return no(`Je hebt ${POLICE.bullets} kogels nodig.`);
+  if (policeLeft(s, at, p.country) < 1) return no("Er zijn hier geen agenten meer. Elke 15 minuten komen er nieuwe.");
+  p.bullets -= POLICE.bullets;
+  if (!chance(luck(s, p), policeChanceBp(p.murderBp))) {
+    const damage = between(rng, POLICE.damage.min, POLICE.damage.max);
+    p.health = Math.max(1, p.health - damage);
+    return no(`De agent schiet terug. Je verliest ${damage}% gezondheid.`);
+  }
+  s.police.killed[p.country] = (s.police.killed[p.country] ?? 0) + 1;
+  const reward = betweenMoney(rng, POLICE.reward.min, POLICE.reward.max);
+  cash(s, p, at, "Politie", reward);
+  return ["goed", `Raak. Je krijgt ${formatMoney(reward)}.${rise(p, POLICE.rankPoints)}`];
+}
+
+function heal(s: State, p: P, at: number): Result {
+  const cost = healPrice(p.health);
+  if (cost === 0n) return no("Je bent al helemaal gezond.");
+  const stop = pay(s, p, at, "Ziekenhuis", cost);
+  if (stop) return stop;
+  p.health = 100;
+  return ["goed", `Je bent weer 100% gezond. Dat kost ${formatMoney(cost)}.`];
+}
+
+function placeBounty(s: State, p: P, at: number, name: string, amount: bigint | null, anonymous: boolean): Result {
+  const t = byName(s, name);
+  if (!t || t === p) return no("Deze speler bestaat niet.");
+  if (!amount || amount < BOUNTY.min) return no(`Een premie is minimaal ${formatMoney(BOUNTY.min)}.`);
+  if (s.bounties.some((b) => b.placer === p.name && b.target === t.name)) return no(`Je hebt al een premie op ${t.name}.`);
+  const stop = pay(s, p, at, `Premie op ${t.name}`, bountyCost(amount, anonymous));
+  if (stop) return stop;
+  s.bounties.push({ id: s.nextCar++, placer: p.name, target: t.name, amount, anonymous, known: !p.bot });
+  return ["goed", `Premie van ${formatMoney(amount)} op ${t.name} geplaatst.`];
+}
+
+/** Zaken die alleen jij doet: bescherming, woning, lijfwachten, premies afkopen. */
+function safety(s: State, p: P, at: number, action: string, id: string): Result {
+  const bounty = s.bounties.find((b) => b.id === Number(id));
+  switch (action) {
+    case "heal":
+      return heal(s, p, at);
+    case "protect": {
+      const stop = p.protectedUntil > at ? no("Je hebt al bescherming.") : pay(s, p, at, "Bescherming", PROTECTION.price);
+      if (stop) return stop;
+      p.protectedUntil = at + protectionSeconds(0) * 1_000;
+      return ["goed", `Je bent ${formatDuration(protectionSeconds(0))} beschermd tegen Attack.`];
+    }
+    case "hide": {
+      const hours = PROTECTION.hideHours.find((h) => String(h) === id);
+      if (!hours) return no("Kies hoe lang je wilt onderduiken.");
+      const stop = inHiding(p, at) ?? blocked(s, p, at, "hide") ?? pay(s, p, at, "Onderduiken", PROTECTION.hidePricePerHour * BigInt(hours));
+      if (stop) return stop;
+      wait(s, p, at, "hide", hours * 3_600 + COOLDOWNS.hide.seconds);
+      p.hiddenUntil = at + hours * HOUR;
+      return ["goed", `Je bent ${hours} uur ondergedoken.`];
+    }
+    case "comeOut":
+      p.hiddenUntil = 0;
+      return ["mist", "Je bent weer tevoorschijn gekomen."];
+    case "home": {
+      const home = HOMES.find((h) => h.id === id);
+      if (!home || home.factorBp <= homeOf(p.home).factorBp) return no("Je woont al even veilig of veiliger.");
+      const stop = pay(s, p, at, home.name, home.price);
+      if (stop) return stop;
+      p.home = home.id;
+      return ["goed", `Je woont nu hier: ${home.name}.`];
+    }
+    case "guard": {
+      const stop = p.guards >= GUARDS.max ? no(`Je hebt al ${GUARDS.max} lijfwachten.`) : pay(s, p, at, "Lijfwacht", GUARDS.price);
+      if (stop) return stop;
+      p.guards++;
+      return ["goed", `Je hebt nu ${p.guards} ${p.guards === 1 ? "lijfwacht" : "lijfwachten"}.`];
+    }
+    case "buyOff": {
+      if (!bounty || bounty.target !== p.name) return no("Deze premie bestaat niet meer.");
+      const cost = bounty.amount * BOUNTY.buyOffTimes;
+      const stop = pay(s, p, at, "Premie afgekocht", cost);
+      if (stop) return stop;
+      s.bounties = s.bounties.filter((b) => b !== bounty);
+      s.created += bounty.amount;
+      byName(s, bounty.placer)!.bank += bounty.amount;
+      return ["goed", `Premie afgekocht voor ${formatMoney(cost)}.`];
+    }
+    default: {
+      if (!bounty || bounty.known || !bounty.anonymous) return no("Deze premie bestaat niet meer.");
+      const stop = pay(s, p, at, "Plaatser achterhaald", bounty.amount * BOUNTY.revealTimes);
+      if (stop) return stop;
+      bounty.known = true;
+      return ["goed", `De premie is geplaatst door ${bounty.placer}.`];
+    }
+  }
+}
+
 /** Dezelfde extra handelingen als de bots op de server. */
 function botExtra(s: State, b: P, at: number) {
-  switch (rng(6)) {
+  switch (rng(10)) {
     case 0: return crime(s, b, at, "kidnap", KIDNAPS[rng(KIDNAPS.length)]!.id);
     case 1:
       if (!bestTool(owned(b))) buy(s, b, at, TOOLS[0].id);
@@ -322,6 +581,28 @@ function botExtra(s: State, b: P, at: number) {
     case 4: {
       const inside = s.players.filter((p) => p !== b && p.jail > at);
       return inside.length && help(s, b, at, inside[rng(inside.length)]!.name, "breakout");
+    }
+    case 5: {
+      const best = [...WEAPONS, ...DEFENSES].filter((w) => w.price * 2n <= b.cash).sort((x, y) => y.power - x.power)[0];
+      if (best) buy(s, b, at, best.id);
+      buyBullets(s, b, at, 20 + rng(80));
+      return practice(s, b, at);
+    }
+    case 6:
+      if (b.health < 60) heal(s, b, at);
+      return shootPolice(s, b, at);
+    case 7: {
+      const targets = s.players.filter((p) => p.power < b.power).sort((x, y) => y.power - x.power).slice(0, 20);
+      return targets.length && attack(s, b, at, targets[rng(targets.length)]!.name);
+    }
+    case 8: {
+      // Bots vermoorden alleen elkaar.
+      const rivals = s.players.filter((p) => p.bot && p !== b && p.country === b.country);
+      const t = rivals[rng(Math.max(1, rivals.length))];
+      if (!t) return null;
+      if (rng(BOTS.murderOneIn) === 0) placeBounty(s, b, at, t.name, 10_000n, rng(2) === 0);
+      const n = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health }, b.murderBp);
+      return rng(BOTS.murderOneIn) === 0 && b.bullets >= n && murder(s, b, at, t.name, n);
     }
     default: {
       for (const g of GOODS) if (owned(b)(g.id)) smuggle(s, b, at, g.id, owned(b)(g.id), "sell");
@@ -339,6 +620,11 @@ function runBots(s: State, now: number) {
   const bots = s.players.filter((p) => p.bot);
   while (s.tick + TICK <= now) {
     s.tick += TICK;
+    const round = Math.floor(s.tick / (5 * 60_000));
+    if (s.factory.round !== round) {
+      s.factory.round = round;
+      for (const c of COUNTRIES) s.factory.stock[c] = Math.min(FACTORY.maxStock, (s.factory.stock[c] ?? 0) + FACTORY.perRound);
+    }
     for (const b of bots) {
       if (rng(BOTS.oneIn) !== 0 || b.jail > s.tick) continue;
       if (rng(BOTS.depositOneIn) === 0 && b.cash > 1n) {
@@ -366,7 +652,7 @@ function newGame(name: string, type: Type): State {
   const me = newPlayer(name, type, false, now);
   const players = [me, ...BOTS.names.map((n) => newPlayer(n, types[rng(types.length)]!, true, now - 6 * HOUR))];
   const s: State = { v: 1, players, street: [], book: [], created: START.cash * BigInt(players.length), tick: now - 6 * HOUR,
-    prices: { hour: 0, list: {} }, nextCar: 1, owner: { on: false, noWait: false, always: false, used: false } };
+    prices: { hour: 0, list: {} }, nextCar: 1, factory: { round: 0, stock: {} }, police: { round: 0, killed: {} }, bounties: [], detectives: [], fights: [], owner: { on: false, noWait: false, always: false, used: false } };
   s.book.push({ at: now, what: "Startgeld", bank: false, amount: START.cash, balance: START.cash });
   runBots(s, now); // de wereld draait al zes uur
   return s;
@@ -376,7 +662,8 @@ function newGame(name: string, type: Type): State {
 
 const VIEWS = {
   hoofdkwartier: "Hoofdkwartier", misdaad: "Misdaad", autostelen: "Auto stelen", gijzelen: "Gijzelen", pimpen: "Pimpen", gevangenis: "Gevangenis",
-  bank: "Bank", winkel: "Winkel", garage: "Garage", reizen: "Reizen", smokkelen: "Smokkelen", spelers: "Spelers", rangen: "Rangen", data: "Data", owner: "Owner mode",
+  bank: "Bank", winkel: "Winkel", garage: "Garage", reizen: "Reizen", smokkelen: "Smokkelen",
+  powerlijst: "Powerlijst", moord: "Moord", premies: "Premielijst", politie: "Politie", kogels: "Kogels", veiligheid: "Veiligheid", spelers: "Spelers", rangen: "Rangen", data: "Data", owner: "Owner mode",
 } as const;
 type View = keyof typeof VIEWS;
 const view = (): View => {
@@ -414,7 +701,8 @@ const crimePage = (s: State, me: P, now: number, kind: CrimeKind) => {
         return `<div class="misdaad">${art(itemArt(c.id))}<div class="vul"><b>${c.name}</b><p class="mist klein">${formatMoney(c.reward.min)} tot ${formatMoney(c.reward.max)}${st.attempts ? ` · ${formatNumber(st.successes)} van ${formatNumber(st.attempts)} gelukt` : ""}</p>${bar(chance / 100)}</div><b class="kans">${formatChance(chance)}</b>${play(`${kind}:${c.id}`, k ? "Gijzelen" : "Plegen", !!t, true, `${k ? "Gijzelen" : "Plegen"}: ${c.name}`)}</div>`;
       }).join(""));
 };
-const LINKS: Partial<Record<CooldownAction, View>> = { crime: "misdaad", stealCar: "autostelen", kidnap: "gijzelen", pimp: "pimpen", travel: "reizen" };
+const namesList = (s: State) => `<datalist id="namen">${s.players.slice(1).map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>`;
+const LINKS: Partial<Record<CooldownAction, View>> = { crime: "misdaad", stealCar: "autostelen", kidnap: "gijzelen", pimp: "pimpen", travel: "reizen", attack: "powerlijst", range: "kogels", shoot: "moord", hide: "veiligheid" };
 const ACTIVITIES = [...CRIMES.map((c) => ({ id: c.id as string, name: c.name as string })), ...KIDNAPS.map((k) => ({ id: k.id, name: `Gijzeling: ${k.name}` })), { id: "auto", name: "Auto stelen" }];
 
 const cheats = play("owner:clear", "Wachttijden wissen", false, true) + play("owner:cash", "+ $100.000") + play("owner:rankup", "Rang omhoog") + play("owner:skip1", "1 uur vooruit");
@@ -425,6 +713,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const limits = RANKS[r.index]!;
     return title("Hoofdkwartier", `${esc(me.name)}, ${PLAYER_TYPES[me.type].name}`, "hoofdkwartier")
       + panel("Rang", `<div class="pad"><div class="rij"><b class="vul">${r.name}</b><span class="mist">${r.next ?? "Hoogste rang"}</span></div>${bar(r.percent)}<p class="mist klein">${r.percent}% · Meenemen: ${limits.drink} drank, ${limits.drugs} drugs</p></div>`)
+      + (s.fights.length ? panel("Aanvallen", table([], s.fights.slice(0, 6).map((f) => [`<span class="mist">${formatDateTime(new Date(f.at)).slice(-5)}</span>`, `<span class="${f.mine ? "slecht" : ""}">${esc(f.text)}</span>`]))) : "")
       + panel("Op straat", table([], s.street.map((x) => [
           `<span class="mist">${formatDateTime(new Date(x.at)).slice(-5)}</span>`,
           `<b>${esc(x.name)}</b> <span class="mist">${esc(x.crime)}</span>`,
@@ -451,7 +740,9 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
   winkel(s, me, now) {
     const shop = (x: { id: string; name: string; price: bigint }, svg: string, text: string, have = false) =>
       card(svg, x.name, text, play(`buy:${x.id}`, have ? "In bezit" : formatMoney(x.price), have || me.jail > now || me.cash < x.price, false, `Kopen: ${x.name}`));
-    return title("Winkel", "Je betaalt contant. Wapens en verdediging komen in fase 3.", "garage")
+    return title("Winkel", `Je betaalt contant. Wapens en verdediging verhogen je power. Je hebt nu ${formatNumber(me.power)} power.`, "aanval")
+      + panel("Wapens", cards(WEAPONS.map((w) => shop({ ...w, price: weaponPrice(w.price, me.type) }, itemArt(w.id), `${formatNumber(weaponPower(w.power, me.type))} power. Je hebt er ${owned(me)(w.id)}.`))))
+      + panel("Verdediging", cards(DEFENSES.map((d) => shop(d, itemArt(d.id), `${formatNumber(d.power)} power. Je hebt er ${owned(me)(d.id)}.`))))
       + panel("Gereedschap", cards(TOOLS.map((t) => shop(t, itemArt(t.id), `${t.bonusBp ? `${formatChance(t.bonusBp)} extra kans. ` : ""}Je hebt er ${owned(me)(t.id)}.`))))
       + panel("Showroom", cards(CARS.map((c) => shop(c, carArt(c.id), "Zonder schade"))))
       + panel("Vliegtuigen", cards(PLANES.map((p) => shop(p, itemArt(p.id), `Reizen in ${p.travelSeconds / 60} min`, !!owned(me)(p.id)))));
@@ -500,9 +791,72 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
   },
   bank(s, me, now) {
     const off = me.jail > now ? " disabled" : "";
-    return title("Bank", off ? "Je zit in de gevangenis. De bank is dicht tot je vrij bent." : "Aanvallers komen in een latere versie. Dan is geld op de bank veilig en contant geld niet.", "bank")
-      + `<div class="twee">${panel("Storten of opnemen", `<form class="pad" id="eigen"><label>Bedrag<input id="bedrag" inputmode="numeric" autocomplete="off" required value="${me.cash > 0n ? me.cash : ""}"></label><div class="rij"><button class="vol vul" value="in"${off}>Storten</button><button class="vul" value="uit"${off}>Opnemen</button></div></form>`)}${panel("Overmaken aan een speler", `<form class="pad" id="over"><label>Speler<input id="aan" list="namen" autocomplete="off" required></label><datalist id="namen">${s.players.slice(1).map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist><label>Bedrag<input id="overbedrag" inputmode="numeric" autocomplete="off" required></label><button class="vol"${off}>Overmaken</button></form>`)}</div>`
+    return title("Bank", off ? "Je zit in de gevangenis. De bank is dicht tot je vrij bent." : "Bij een Attack verlies je alleen contant geld. Ga je dood, dan ben je ook je bankgeld kwijt.", "bank")
+      + `<div class="twee">${panel("Storten of opnemen", `<form class="pad" id="eigen"><label>Bedrag<input id="bedrag" inputmode="numeric" autocomplete="off" required value="${me.cash > 0n ? me.cash : ""}"></label><div class="rij"><button class="vol vul" value="in"${off}>Storten</button><button class="vul" value="uit"${off}>Opnemen</button></div></form>`)}${panel("Overmaken aan een speler", `<form class="pad" id="over"><label>Speler<input id="aan" list="namen" autocomplete="off" required></label>${namesList(s)}<label>Bedrag<input id="overbedrag" inputmode="numeric" autocomplete="off" required></label><button class="vol"${off}>Overmaken</button></form>`)}</div>`
       + panel("Laatste mutaties", table(["Wanneer", "Wat", "Rekening", "Bedrag", "Saldo"], s.book.map((b) => [formatDateTime(new Date(b.at)), esc(b.what), b.bank ? "Bank" : "Contant", `<span class="${b.amount > 0n ? "goed" : ""}">${formatMoney(b.amount)}</span>`, formatMoney(b.balance)]), [3, 4]));
+  },
+  powerlijst(s, me, now) {
+    const all = [...s.players].sort((a, b) => b.power - a.power || (a === me ? -1 : b === me ? 1 : 0));
+    const t = until(s, me, now, "attack");
+    const state = (p: P) => (p.newcomerUntil > now ? "Nieuwkomer" : p.protectedUntil > now ? "Beschermd" : p.hiddenUntil > now ? "Ondergedoken" : "");
+    return title("Powerlijst", `Je staat op plaats ${all.indexOf(me) + 1}. Met Attack steel je contant geld van spelers onder je. Meer power koop je in de <a href="#winkel">winkel</a>.`, "aanval")
+      + (t ? `<p class="mist">Volgende Attack over ${timer(t)}</p>` : "")
+      + panel("", table(["Speler", "Rang", "Power", ""], all.map((p) => [esc(p.name), rankProgress(p.points).name, formatNumber(p.power),
+          p === me || p.power >= me.power ? "" : state(p) ? `<span class="mist">${state(p)}</span>` : play(`attack:${p.name}`, `Attack ${formatChance(attackChanceBp(me.power, p.power))}`, !!t, true, `Attack: ${p.name}`)]), [2, 3], all.indexOf(me)));
+  },
+  moord(s, me, now) {
+    const t = until(s, me, now, "shoot");
+    const reports = s.detectives.map((d) => {
+      const follow = d.found + DETECTIVE.followHours * HOUR;
+      const target = byName(s, d.target);
+      const found = d.found > 0 && d.found <= now;
+      const text = found ? (follow > now ? (target && target.hiddenUntil <= now ? `Is nu in ${target.country}` : "Spoor kwijt, waarschijnlijk ondergedoken") : "Volgt niet meer") : d.ends > now ? "Zoekt nog" : "Niet gevonden";
+      const end = found ? follow : d.ends;
+      return [esc(d.target), esc(text), end > now ? timer(end) : ""];
+    });
+    return title("Moord", "Je moet in hetzelfde land zijn als je doelwit. Rang, woning en lijfwachten van het doelwit bepalen hoeveel kogels je nodig hebt. Moordervaring verlaagt dat aantal.", "moord")
+      + namesList(s)
+      + `<div class="twee">${panel("Schieten", `<form class="pad" id="schiet"><label>Doelwit<input id="doelwit" list="namen" autocomplete="off" required></label><label>Kogels<input id="aantalkogels" inputmode="numeric" autocomplete="off" required><span class="mist klein">Je hebt er ${formatNumber(me.bullets)}. Ze zijn altijd weg, ook als het er te weinig zijn.</span></label><p class="mist klein">Moordervaring ${me.murderBp / 100}%. Je bent in ${esc(me.country)}.</p><button class="vol"${t ? " disabled" : ""}>${t ? timer(t) : "Schieten"}</button></form>`)}${panel("Detective huren", `<form class="pad" id="detective"><label>Wie zoek je?<input id="gezocht" list="namen" autocomplete="off" required></label><label>Hoe lang<select id="uren">${DETECTIVE.hours.map((h) => `<option value="${h}">${h} uur, ${formatMoney(DETECTIVE.pricePerHour * BigInt(h))}</option>`).join("")}</select></label><p class="mist klein">Hoe langer hij zoekt, hoe groter de kans. Na vondst volgt hij het doelwit ${DETECTIVE.followHours} uur.</p><button class="vol">Huren</button></form>`)}</div>`
+      + (reports.length ? panel("Detectives", table([], reports, [2])) : "");
+  },
+  premies(s, me) {
+    const list = [...s.bounties].sort((a, b) => Number(b.amount - a.amount));
+    return title("Premielijst", "Wie het doelwit vermoordt, krijgt de premie. Een premie op jezelf koop je af voor 2x het bedrag.", "premies")
+      + namesList(s)
+      + panel("Open premies", list.length ? table(["Doelwit", "Premie", "Geplaatst door", ""], list.map((b) => {
+          const mine = b.target === me.name;
+          const known = !b.anonymous || b.known;
+          return [mine ? "Jij" : esc(b.target), formatMoney(b.amount), known ? esc(b.placer) : "Anoniem", `<div class="knoppen">${mine ? play(`buyOff:${b.id}`, `Afkopen ${formatMoney(b.amount * BOUNTY.buyOffTimes)}`, false, true) : ""}${known ? "" : play(`reveal:${b.id}`, `Wie? ${formatMoney(b.amount * BOUNTY.revealTimes)}`)}</div>`];
+        }), [1, 3]) : `<p class="pad mist">Er staan nu geen premies open.</p>`)
+      + panel("Premie plaatsen", `<form class="pad" id="premie"><label>Doelwit<input id="premiedoel" list="namen" autocomplete="off" required></label><label>Bedrag<input id="premiebedrag" inputmode="numeric" autocomplete="off" required><span class="mist klein">Minimaal ${formatMoney(BOUNTY.min)}, contant.</span></label><label class="rij"><input type="checkbox" id="anoniem"><span>Anoniem, 25% extra. Anderen kunnen je naam kopen voor 3x de premie.</span></label><button class="vol">Plaatsen</button></form>`);
+  },
+  politie(s, me, now) {
+    const left = policeLeft(s, now, me.country);
+    const next = (s.police.round + 1) * POLICE.roundSeconds * 1_000;
+    const hurt = me.health < POLICE.minHealth;
+    return title("Politie", `Elke 15 minuten komen er ${POLICE.agents} nieuwe agenten per land. Mis je, dan verlies je gezondheid.`, "politie")
+      + panel("", `<div class="misdaad"><div class="vul"><b>Nog ${left} ${left === 1 ? "agent" : "agenten"} in ${esc(me.country)}</b><p class="mist klein">Nieuwe over ${timer(next)}. Kost ${POLICE.bullets} kogels, je hebt er ${formatNumber(me.bullets)}. Levert ${formatMoney(POLICE.reward.min)} tot ${formatMoney(POLICE.reward.max)} op.</p></div><b class="kans">${formatChance(policeChanceBp(me.murderBp))}</b>${play("police", "Schieten", left < 1 || hurt || me.jail > now || me.bullets < POLICE.bullets, true)}</div>`)
+      + (hurt ? `<p class="slecht">Je bent te zwaar gewond. <a href="#veiligheid">Naar het ziekenhuis</a></p>` : "");
+  },
+  kogels(s, me, now) {
+    const stock = s.factory.stock[me.country] ?? 0;
+    const most = Math.min(stock, Number(me.cash / FACTORY.price));
+    const t = until(s, me, now, "range");
+    return title("Kogels", `Je hebt ${formatNumber(me.bullets)} kogels.`, "kogels")
+      + `<div class="twee">${panel(`Kogelfabriek in ${esc(me.country)}`, `<form class="pad" id="kogelkoop">${art(itemArt("kogels"))}<p class="mist klein">Op voorraad: ${formatNumber(stock)}. ${formatMoney(FACTORY.price)} per kogel. Elke 5 minuten komen er ${FACTORY.perRound} bij.</p><label>Aantal<input id="koopkogels" inputmode="numeric" required value="${Math.min(most, 100) || ""}"></label><button class="vol"${most < 1 ? " disabled" : ""}>Kopen</button></form>`)}${panel("Schietbaan", `<div class="pad" style="display:grid;gap:14px"><p>Moordervaring: <b>${me.murderBp / 100}%</b></p><p class="mist klein">Eén keer oefenen kost ${RANGE.bullets} kogels en ${formatMoney(RANGE.price)}, en geeft ${RANGE.gainBp / 100} procentpunt ervaring. Bij 100% heb je de helft van de kogels nodig.</p>${play("range", t ? timer(t) : "Oefenen", !!t || me.bullets < RANGE.bullets || me.cash < RANGE.price || me.murderBp >= MURDER.maxExperienceBp, true)}</div>`)}</div>`;
+  },
+  veiligheid(s, me, now) {
+    const off = me.jail > now;
+    const box = (name: string, body: string) => panel(name, `<div class="pad" style="display:grid;gap:14px">${body}</div>`);
+    const hideWait = until(s, me, now, "hide");
+    return title("Veiligheid", me.newcomerUntil > now ? `Als nieuwkomer ben je nog ${timer(me.newcomerUntil, "even")} beschermd. Dat vervalt zodra je zelf aanvalt.` : "Bescherm jezelf tegen Attack en moord.", "veiligheid")
+      + `<div class="twee">${box("Ziekenhuis", `<p>Je gezondheid is <b>${me.health}%</b>.</p>${play("heal", me.health === 100 ? "Je bent gezond" : `Genezen voor ${formatMoney(healPrice(me.health))}`, off || me.health === 100, true)}`)}${box("Bescherming tegen Attack", `<p>${me.protectedUntil > now ? `Nog ${timer(me.protectedUntil, "even")} beschermd.` : `Duurt ${formatDuration(protectionSeconds(0))}. Stopt geen moord.`}</p>${play("protect", `Kopen voor ${formatMoney(PROTECTION.price)}`, off || me.protectedUntil > now, true)}`)}${box("Onderduiken", me.hiddenUntil > now
+          ? `<p>Je bent nog ${timer(me.hiddenUntil, "even")} ondergedoken. Je kunt zelf niet aanvallen, schieten of reizen.</p>${play("comeOut", "Tevoorschijn komen")}`
+          : `<p>Niemand kan je aanvallen of neerschieten. Je kunt zelf ook niet aanvallen, schieten of reizen.</p>${hideWait ? `<p class="mist">Weer mogelijk over ${timer(hideWait)}</p>` : ""}<div class="knoppen links">${PROTECTION.hideHours.map((h) => play(`hide:${h}`, `${h} uur, ${formatMoney(PROTECTION.hidePricePerHour * BigInt(h))}`, !!hideWait)).join("")}</div>`)}${panel("Testament", `<form class="pad" id="testament">${namesList(s)}<label>Begunstigde<input id="erfgenaam" list="namen" autocomplete="off" value="${esc(me.heir)}"><span class="mist klein">Krijgt 15% van je bankgeld als je doodgaat. Leeg = niemand.</span></label><button>Opslaan</button></form>`)}</div>`
+      + panel("Woning en lijfwachten", cards([
+          ...HOMES.filter((h) => h.price > 0n).map((h) => card(itemArt(h.id), h.name, `${(h.factorBp / 10_000).toLocaleString("nl-NL")}x zoveel kogels nodig`, play(`home:${h.id}`, h.id === me.home ? "Je woont hier" : formatMoney(h.price), off || h.factorBp <= homeOf(me.home).factorBp || me.cash < h.price))),
+          card(itemArt("lijfwacht"), "Lijfwacht", `Je hebt er ${me.guards} van ${GUARDS.max}. Elk +${GUARDS.factorBp / 100}% kogels nodig.`, play("guard", formatMoney(GUARDS.price), off || me.guards >= GUARDS.max || me.cash < GUARDS.price)),
+        ]));
   },
   gevangenis(s, me, now) {
     const exp = breakoutExperience(me.breakout.bp, me.breakout.at || null, now);
@@ -517,7 +871,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
   },
   rangen(_s, me) {
     const mine = rankProgress(me.points).index;
-    return title("Rangen", "Je stijgt door misdaden, auto's stelen, gijzelen, smokkelen, pimpen en uitbreken.", "rangen")
+    return title("Rangen", "Je stijgt door misdaden, auto's stelen, gijzelen, smokkelen, pimpen, uitbreken en strijd.", "rangen")
       + panel("", table(["Rang", "Drank", "Drugs", "Eerpunten per week", "Moordpunten"], RANKS.map((r) => [r.name, `${r.drink}`, `${r.drugs}`, `${r.honorPerWeek}`, `${r.murderPoints}`]), [1, 2, 3, 4], mine));
   },
   data(s, me) {
@@ -542,8 +896,8 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const check = (id: string, on: boolean, name: string, text: string) => `<label class="keus"><input type="checkbox" data-owner="${id}"${on ? " checked" : ""}><span><b>${name}</b><br><span class="mist klein">${text}</span></span></label>`;
     const options = (list: readonly string[], now: string) => list.map((x) => `<option${x === now ? " selected" : ""}>${x}</option>`).join("");
     return title("Owner mode", "Testhulpmiddelen. Ze gelden alleen voor jou, niet voor de bots.")
-      + panel("Schakelaars", `<div class="pad" style="display:grid;gap:10px">${check("on", s.owner.on, "Cheatbalk tonen", "Snelknoppen onderaan elk scherm.")}${check("noWait", s.owner.noWait, "Geen wachttijden", "Je kunt alles direct opnieuw doen.")}${check("always", s.owner.always, "Altijd succes", "Misdaden, gijzelen, stelen en uitbreken lukken altijd.")}</div>`)
-      + panel("Direct", `<div class="pad knoppen links">${cheats}${play("owner:items", "Alle spullen")}${play("owner:empty", "Contant op nul")}${play("owner:skip24", "24 uur vooruit")}</div>`)
+      + panel("Schakelaars", `<div class="pad" style="display:grid;gap:10px">${check("on", s.owner.on, "Cheatbalk tonen", "Snelknoppen onderaan elk scherm.")}${check("noWait", s.owner.noWait, "Geen wachttijden", "Je kunt alles direct opnieuw doen.")}${check("always", s.owner.always, "Altijd succes", "Misdaden, gijzelen, stelen, uitbreken, Attack en politie schieten lukken altijd.")}</div>`)
+      + panel("Direct", `<div class="pad knoppen links">${cheats}${play("owner:items", "Alle spullen")}${play("owner:health", "Gezondheid 100%")}${play("owner:hurt", "Gezondheid 20%")}${play("owner:bullets", "10.000 kogels")}${play("owner:power", "5.000 power")}${play("owner:vulnerable", "Bescherming weg")}${play("owner:empty", "Contant op nul")}${play("owner:skip24", "24 uur vooruit")}</div>`)
       + panel("Instellen", `<div class="pad drie"><form id="o-geld"><label>Contant geld erbij<input id="ogeld" inputmode="numeric" value="1.000.000"></label><button>Geld geven</button></form><form id="o-rang"><label>Rang<select id="orang">${options(RANKS.map((r) => r.name), rankProgress(me.points).name)}</select></label><button>Rang zetten</button></form><form id="o-land"><label>Land<select id="oland">${options(COUNTRIES, me.country)}</select></label><button>Verplaatsen</button></form></div>`);
   },
 };
@@ -564,7 +918,7 @@ function draw() {
   $("#cheats").innerHTML = s.owner.on ? cheats : "";
   const items: [string, string, boolean?][] = [
     ["Contant", formatMoney(me.cash), true], ["Bank", formatMoney(me.bank), true], ["Rang", `${rank.name} <span class="mist">${rank.percent}%</span>`, true],
-    ["Gezondheid", "100%"], ["Power", "0"], ["Kogels", "0"], ["Land", esc(me.country)], ["Misdaad", timer(until(s, me, now, "crime")), true],
+    ["Gezondheid", `${Number(me.health)}%`], ["Power", formatNumber(me.power)], ["Kogels", formatNumber(me.bullets)], ["Land", esc(me.country)], ["Misdaad", timer(until(s, me, now, "crime")), true],
   ];
   if (me.jail > now) items.push(["Gevangenis", `<span class="slecht">${timer(me.jail, "Vrij")}</span>`, true]);
   $("#status").innerHTML = items.map(([k, val, w]) => `<div${w ? ' class="w"' : ""}><dt>${k}</dt><dd>${val}</dd></div>`).join("");
@@ -592,8 +946,16 @@ function skip(s: State, now: number, hours: number) {
     p.pimp.at -= ms;
     p.breakout.at &&= p.breakout.at - ms;
     p.smuggleHour -= hours;
+    p.protectedUntil -= ms;
+    p.newcomerUntil -= ms;
+    p.hiddenUntil -= ms;
   }
-  for (const x of [...s.street, ...s.book]) x.at -= ms;
+  for (const x of [...s.street, ...s.book, ...s.fights]) x.at -= ms;
+  for (const d of s.detectives) {
+    d.ends -= ms;
+    if (d.found) d.found -= ms;
+  }
+  s.factory.round = s.police.round = 0;
   s.prices.hour = 0;
   s.tick -= ms;
   runBots(s, now);
@@ -622,6 +984,19 @@ function ownerTool(s: State, me: P, now: number, tool: string): Result {
     case "items":
       for (const { id } of [...TOOLS, ...PLANES]) if (!owned(me)(id)) give(me, id, 1);
       return ["goed", "Je hebt al het gereedschap en alle vliegtuigen."];
+    case "health":
+    case "hurt":
+      me.health = tool === "hurt" ? 20 : 100;
+      return ["goed", `Je gezondheid is ${me.health}%.`];
+    case "bullets":
+      me.bullets += 10_000;
+      return ["goed", "10.000 kogels erbij."];
+    case "power":
+      me.power += 5_000;
+      return ["goed", "5.000 power erbij."];
+    case "vulnerable":
+      me.newcomerUntil = me.protectedUntil = me.hiddenUntil = 0;
+      return ["goed", "Al je bescherming is weg."];
     case "skip1":
     case "skip24":
       skip(s, now, tool === "skip1" ? 1 : 24);
@@ -656,6 +1031,10 @@ document.addEventListener("click", (e) => {
         const net = settle(s, me, now);
         return net > 0n ? ["goed", `${formatMoney(net)} opgehaald.`] : no("Er is nog geen heel uur voorbij.");
       }
+      case "attack": return attack(s, me, now, id);
+      case "range": return practice(s, me, now);
+      case "police": return shootPolice(s, me, now);
+      case "heal": case "protect": case "hide": case "comeOut": case "home": case "guard": case "buyOff": case "reveal": return safety(s, me, now, action, id);
       case "owner": return ownerTool(s, me, now, id);
       default: return no("Onbekende actie.");
     }
@@ -721,6 +1100,20 @@ document.addEventListener("submit", (e) => {
       book(s, me, now, `Naar ${target.name}`, true, -amount);
       target.bank += amount;
       return ["goed", `${formatMoney(amount)} overgemaakt naar ${target.name}.`];
+    });
+  }
+  const whole = (q: string) => (/^\s*[\d.]+\s*$/.test(value(q)) ? Number(value(q).replaceAll(".", "")) : NaN);
+  if (form.id === "schiet") act((s, me, now) => murder(s, me, now, value("#doelwit"), whole("#aantalkogels")));
+  if (form.id === "detective") act((s, me, now) => hireDetective(s, me, now, value("#gezocht"), Number(value("#uren"))));
+  if (form.id === "kogelkoop") act((s, me, now) => buyBullets(s, me, now, whole("#koopkogels")));
+  if (form.id === "premie") act((s, me, now) => placeBounty(s, me, now, value("#premiedoel"), parseAmount(value("#premiebedrag")), $<HTMLInputElement>("#anoniem").checked));
+  if (form.id === "testament") {
+    act((s, me) => {
+      const name = value("#erfgenaam").trim();
+      const heir = name ? byName(s, name) : undefined;
+      if (name && (!heir || heir === me)) return no("Deze speler bestaat niet.");
+      me.heir = heir?.name ?? "";
+      return ["goed", heir ? `${heir.name} staat in je testament.` : "Je testament is leeg."];
     });
   }
   if (form.id === "ramen") {
@@ -817,7 +1210,7 @@ setInterval(() => {
     save();
     if (["hoofdkwartier", "gevangenis", "spelers"].includes(view())) redraw = true;
   }
-  if (redraw && !typing && !["bank", "data", "owner", "smokkelen"].includes(view())) draw();
+  if (redraw && !typing && !["bank", "data", "owner", "smokkelen", "moord", "premies", "veiligheid"].includes(view())) draw();
 }, 500);
 
 $("#intro").textContent = `Je begint als ${RANKS[0].name} met ${formatMoney(START.cash)} op zak. Pleeg misdaden, zet je geld veilig en werk je op tot ${RANKS.at(-1)!.name}.`;

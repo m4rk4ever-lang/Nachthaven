@@ -334,6 +334,8 @@ export const BOTS = {
   oneIn: 40, // [START] gemiddeld elke 10 minuten
   depositOneIn: 4, // [START]
   transferOneIn: 25, // [START]
+  /** Zeldzaam, anders komt geen bot hogerop. */
+  murderOneIn: 25, // [START]
   /** Een naam erbij is een bot erbij. */
   names: [
     "Rooie_Sjaak", "Tante_Bep", "KadeKees", "Lange_Leo", "Nachtuil", "DeSlager", "Mickey_M", "Zwarte_Riet",

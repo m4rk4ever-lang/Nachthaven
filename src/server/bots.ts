@@ -95,8 +95,8 @@ const EXTRAS: Extra[] = [
     const rivals = await db.player.findMany({ where: { isBot: true, country: me.country, id: { not: playerId } } });
     const rival = rivals[ctx.rng(Math.max(1, rivals.length))];
     if (!rival) return;
-    if (ctx.rng(4) === 0) await polite(() => placeBounty(ctx, { playerId, targetName: rival.name, amount: "10000", anonymous: ctx.rng(2) === 0, key: key() }));
-    if (me.bullets >= bulletsNeeded(rival, me.murderBp)) {
+    if (ctx.rng(BOTS.murderOneIn) === 0) await polite(() => placeBounty(ctx, { playerId, targetName: rival.name, amount: "10000", anonymous: ctx.rng(2) === 0, key: key() }));
+    if (ctx.rng(BOTS.murderOneIn) === 0 && me.bullets >= bulletsNeeded(rival, me.murderBp)) {
       await murder(ctx, { playerId, targetName: rival.name, bullets: String(bulletsNeeded(rival, me.murderBp)), key: key() });
     }
   },
