@@ -3,12 +3,15 @@ import { dueRounds } from "@/game/rounds";
 import { lockPlayers } from "./action";
 import type { Ctx } from "./context";
 import { db, type Tx } from "./db";
+import { lotteryDraw } from "./casino";
 import { familyHour } from "./family";
+import { expireLobbies } from "./lobby";
+import { expireChallenges } from "./race";
 import { post, prepareSystemAccounts } from "./ledger";
 
 interface Job {
   name: keyof typeof JOBS;
-  run: (tx: Tx, roundAt: Date, now: Date) => Promise<void>;
+  run: (tx: Tx, roundAt: Date, now: Date, ctx: Ctx) => Promise<void>;
 }
 
 /** Eén beloning per aangebrachte speler, zodra die geverifieerd is en de rang heeft. */
@@ -84,6 +87,14 @@ const ALL: Job[] = [
   { name: "economySnapshot", run: economySnapshot },
   { name: "families", run: familyHour },
   { name: "bulletFactory", run: bulletFactory },
+  { name: "lottery", run: (tx, roundAt, now, ctx) => lotteryDraw(ctx.rng)(tx, roundAt, now) },
+  {
+    name: "staleGames",
+    run: async (tx, _roundAt, now) => {
+      await expireLobbies(tx, now);
+      await expireChallenges(tx, new Date(now.getTime() - 24 * 3_600_000), now);
+    },
+  },
   { name: "cleanup", run: cleanup },
 ];
 
@@ -107,7 +118,7 @@ export async function runDueJobs(ctx: Ctx): Promise<number> {
           const claimed = await tx.$executeRaw`
             INSERT INTO "JobRun" ("job", "roundAt", "ranAt") VALUES (${job.name}, ${roundAt}, ${now})
             ON CONFLICT DO NOTHING`;
-          if (claimed) await job.run(tx, roundAt, now);
+          if (claimed) await job.run(tx, roundAt, now, ctx);
           return claimed;
         },
         { timeout: 60_000 },

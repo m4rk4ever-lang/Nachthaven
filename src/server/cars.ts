@@ -10,6 +10,7 @@ import type { Tx } from "./db";
 import { GameError } from "./errors";
 import { changeItem, ownedItems } from "./items";
 import { post } from "./ledger";
+import { assertCarFree } from "./race";
 import { assertFree, useCooldown } from "./timers";
 
 /** Past in de kolom (INT) in de database. */
@@ -109,6 +110,7 @@ export async function handleCar(ctx: Ctx, { playerId, key, carId, what }: Input 
     const model = car && carModel(car.modelId);
     if (!car || !model) throw new GameError("Deze auto heb je niet meer.");
     if (car.country !== player.country) throw new GameError(`Deze auto staat in ${car.country}. Reis daar eerst heen.`);
+    await assertCarFree(tx, playerId, car.id);
     if (what === "repair") {
       if (car.damage === 0) throw new GameError("Deze auto heeft geen schade.");
       const cost = repairPrice(model.price, car.damage);

@@ -124,6 +124,11 @@ model Player {
   bountiesPlaced    Bounty[]          @relation("placer")
   bountiesOnMe      Bounty[]          @relation("bountyTarget")
   reveals           BountyReveal[]
+  lobby             LobbyMember?
+  casinoHand        CasinoHand?
+  casinoObjects     CasinoObject[]
+  lotteryTickets    LotteryTicket[]
+  challenges        Challenge[]
   membership        FamilyMember?
   applications      FamilyApplication[]
   familyPosts       FamilyPost[]
@@ -278,6 +283,9 @@ model Car {
   id        String   @id @default(uuid()) @db.Uuid
   playerId  String   @db.Uuid
   modelId   String
+  engine    Int      @default(0)
+  tires     Int      @default(0)
+  stickers  Int      @default(0)
   /// Schade in procenten, 0 tot en met 99.
   damage    Int
   country   String
@@ -481,6 +489,119 @@ model FamilyAttack {
   defender   Family   @relation("defender", fields: [defenderId], references: [id], onDelete: Cascade)
 
   @@index([createdAt(sort: Desc)])
+}
+
+enum LobbyKind {
+  HIGHWAY
+  ORGANIZED
+  DUNGEON
+  BATTLE
+  CIRCUIT
+}
+
+/// Groep die samen iets gaat doen. Na afloop blijft de uitslag staan.
+model Lobby {
+  id         String        @id @default(uuid()) @db.Uuid
+  kind       LobbyKind
+  country    String
+  leaderName String
+  /// Inzet per speler, alleen bij heroic battle en circuit.
+  stake      BigInt        @default(0)
+  /// Alleen toegankelijk voor uitgenodigde spelers.
+  inviteOnly Boolean       @default(false)
+  invited    String[]
+  createdAt  DateTime      @db.Timestamptz(3)
+  doneAt     DateTime?     @db.Timestamptz(3)
+  result     String        @default("")
+  /// Namen van de deelnemers na afloop.
+  players    String[]
+  members    LobbyMember[]
+
+  @@index([kind, doneAt, createdAt(sort: Desc)])
+}
+
+/// Een speler zit in hooguit één lobby tegelijk.
+model LobbyMember {
+  playerId String   @id @db.Uuid
+  lobbyId  String   @db.Uuid
+  role     String
+  ready    Boolean  @default(false)
+  choice   Json
+  joinedAt DateTime @db.Timestamptz(3)
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  lobby    Lobby    @relation(fields: [lobbyId], references: [id], onDelete: Cascade)
+
+  @@index([lobbyId])
+}
+
+/// Casino-object: één spel in één land, met een speler als eigenaar.
+model CasinoObject {
+  game    String
+  country String
+  ownerId String? @db.Uuid
+  maxBet  BigInt
+  /// Winst (plus) of verlies (min) van de eigenaar sinds de aankoop.
+  profit  BigInt  @default(0)
+  owner   Player? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@id([game, country])
+}
+
+/// Lopende hand bij blackjack, poker of hoger lager. De kaarten van het huis blijven op de server.
+model CasinoHand {
+  playerId  String   @id @db.Uuid
+  game      String
+  country   String
+  ownerId   String?  @db.Uuid
+  bet       BigInt
+  reserve   BigInt
+  state     Json
+  createdAt DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+}
+
+model LotteryTicket {
+  roundAt  DateTime @db.Timestamptz(3)
+  playerId String   @db.Uuid
+  count    Int
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([roundAt, playerId])
+}
+
+model LotteryDraw {
+  roundAt DateTime @id @db.Timestamptz(3)
+  winner  String
+  prize   BigInt
+}
+
+enum ChallengeKind {
+  ARM
+  RACE
+}
+
+/// Openstaande uitdaging: handjedruk of een race om geld of om de auto.
+model Challenge {
+  id        String        @id @default(uuid()) @db.Uuid
+  kind      ChallengeKind
+  creatorId String        @db.Uuid
+  stake     BigInt
+  forCar    Boolean       @default(false)
+  carId     String?       @db.Uuid
+  createdAt DateTime      @db.Timestamptz(3)
+  creator   Player        @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@index([kind, createdAt(sort: Desc)])
+}
+
+/// Openbaar logboek van casino, races en groepsmisdaden.
+model GameLog {
+  id        BigInt   @id @default(autoincrement())
+  kind      String
+  text      String
+  createdAt DateTime @db.Timestamptz(3)
+
+  @@index([kind, id(sort: Desc)])
 }
 
 /// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.

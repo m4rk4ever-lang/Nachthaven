@@ -90,7 +90,7 @@ export async function murder(ctx: Ctx, { playerId, key, targetName, bullets: raw
     await takeBullets(tx, player, bullets);
     await tx.player.update({ where: { id: playerId }, data: { newcomerUntil: null } });
 
-    const needed = bulletsNeeded(target, player.murderBp);
+    const needed = bulletsNeeded(target, player);
     if (bullets < needed) {
       const health = woundedHealth(target.health, bullets, needed);
       await tx.player.update({ where: { id: targetId }, data: { health } });
@@ -127,6 +127,7 @@ async function die(tx: Tx, now: Date, killer: Player, target: Player): Promise<b
   await tx.crimeStat.deleteMany({ where: { playerId: target.id, crimeId: { not: "pimpen" } } });
   await tx.car.deleteMany({ where: { playerId: target.id } });
   await tx.item.deleteMany({ where: { playerId: target.id } });
+  await tx.casinoObject.updateMany({ where: { ownerId: target.id }, data: { ownerId: null, profit: 0n } });
   await tx.cooldown.deleteMany({ where: { playerId: target.id } });
   await tx.jailStay.updateMany({ where: { playerId: target.id, until: { gt: now } }, data: { until: now } });
   await tx.player.update({

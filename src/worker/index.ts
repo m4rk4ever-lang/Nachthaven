@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { setTimeout as sleep } from "node:timers/promises";
 import { liveCtx } from "@/server/context";
+import { runBotGroups } from "@/server/bot-groups";
 import { runBots } from "@/server/bots";
 import { db } from "@/server/db";
 import { runDueJobs } from "@/server/jobs";
@@ -14,6 +15,7 @@ while (!stop.signal.aborted) {
   try {
     const rounds = await runDueJobs(liveCtx);
     await runBots(liveCtx);
+    await runBotGroups(liveCtx);
     if (rounds > 0) console.log(`${new Date().toISOString()} ${rounds} ronde(s) uitgevoerd`);
   } catch (error) {
     // Niets kwijt: de volgende keer haalt de worker de gemiste rondes in.

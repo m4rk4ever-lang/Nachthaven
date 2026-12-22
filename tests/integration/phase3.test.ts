@@ -86,8 +86,8 @@ describe("moord en dood", () => {
     await set(a, { bullets: 1_000 });
     await set(b, { power: 77, rankPoints: 12, home: "zolder", guards: 2 });
     const before = await total();
-    // 100 basis x 1,2 x 1,3 = 156
-    const shots = Array.from({ length: 5 }, () => murder(ctx, { playerId: a, targetName: "Bram", bullets: "156", key: key() }));
+    // 100 basis x 1,2 x 1,3 x 1,077 (77 power tegen 0) = 169
+    const shots = Array.from({ length: 5 }, () => murder(ctx, { playerId: a, targetName: "Bram", bullets: "169", key: key() }));
     expect(await succeeded(shots)).toBe(1);
     expect((await balances(a)).cash).toBe(500n + 840_000n);
     expect((await balances(c)).bank).toBe(150_000n);
@@ -96,7 +96,7 @@ describe("moord en dood", () => {
     expect(await get(b)).toMatchObject({ rankPoints: 0, power: 77, home: "geen", guards: 0, health: 100, deaths: 1 });
     expect(await db.car.count()).toBe(0);
     expect((await db.pimpState.findFirstOrThrow()).street).toBe(7);
-    expect((await get(a)).bullets).toBe(844);
+    expect((await get(a)).bullets).toBe(831);
   });
 
   it("te weinig kogels verwondt, en maakt een tweede poging goedkoper", async () => {

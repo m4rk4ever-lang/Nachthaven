@@ -15,6 +15,7 @@ import type { Ctx } from "./context";
 import { db, type Tx } from "./db";
 import { GameError } from "./errors";
 import { post, type Posting } from "./ledger";
+import { assertCarFree } from "./race";
 import { assertFree, assertNotHidden, useCooldown } from "./timers";
 
 type Input = { playerId: string; key: string };
@@ -266,6 +267,7 @@ export async function crushCar(ctx: Ctx, { playerId, key, carId }: Input & { car
     const car = /^[0-9a-f-]{36}$/i.test(carId) ? await tx.car.findFirst({ where: { id: carId, playerId } }) : null;
     const model = car && carModel(car.modelId);
     if (!car || !model) throw new GameError("Deze auto heb je niet meer.");
+    await assertCarFree(tx, playerId, car.id);
     const hour = new Date(Math.floor(now.getTime() / HOUR) * HOUR);
     const used = family.crusherHour?.getTime() === hour.getTime() ? family.crusherUsed : 0;
     if (used >= crusherCapacity(family.crusher)) throw new GameError("De crusher zit vol. Volgend uur is er weer plek.");

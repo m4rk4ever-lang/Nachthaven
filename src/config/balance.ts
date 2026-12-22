@@ -260,6 +260,10 @@ export const MURDER = {
   baseBullets: [50, 100, 200, 350, 550, 800, 1_200, 1_700, 2_400, 3_300, 4_500, 6_000, 8_000, 10_500, 14_000],
   /** Moordervaring in basispunten. Bij het maximum heb je de helft van de kogels nodig. */
   maxExperienceBp: 10_000, // [START]
+  /** [START] Heeft het doelwit meer power dan de dader, dan zijn er tot zoveel keer meer kogels nodig. */
+  maxPowerFactor: 5,
+  /** Dempt het verschil bij weinig power. */
+  powerBase: 1_000,
   maxRanksAhead: 1, // doelwitten met 2 of meer rangen voorsprong kunnen niet
   killerShareBp: 8_000,
   heirShareBp: 1_500,
@@ -360,6 +364,125 @@ export const FAMILY_WAR = {
 
 export const FAMILY_FORUM = { titleMax: 80, bodyMax: 2_000 } as const;
 
+// --- Groepsmisdaden, casino en races (fase 5) -------------------------------
+
+/** Rollen per groepsactie. Een lobby start als alle plekken bezet en gereed zijn. */
+export const LOBBIES = {
+  HIGHWAY: { name: "Snelwegoverval", cooldown: "highwayRobbery", roles: ["LEADER", "DRIVER"], min: 2 },
+  ORGANIZED: { name: "Georganiseerde misdaad", cooldown: "organizedCrime", roles: ["LEADER", "WEAPONS", "CODE", "DRIVER"], min: 4 },
+  DUNGEON: { name: "Heroic dungeon", cooldown: "heroicDungeon", roles: ["LEADER", "FIGHTER", "FIGHTER", "FIGHTER", "FIGHTER"], min: 5 },
+  BATTLE: { name: "Heroic battle", cooldown: null, roles: ["LEADER", "FIGHTER", "FIGHTER", "FIGHTER"], min: 4 },
+  CIRCUIT: { name: "Circuit", cooldown: null, roles: ["LEADER", "RACER", "RACER", "RACER", "RACER", "RACER"], min: 4 },
+} as const;
+export type LobbyKindId = keyof typeof LOBBIES;
+export type LobbyRole = "LEADER" | "DRIVER" | "WEAPONS" | "CODE" | "FIGHTER" | "RACER";
+export const LOBBY_ROLE_NAMES: Record<LobbyRole, string> = {
+  LEADER: "Leider", DRIVER: "Bestuurder", WEAPONS: "Wapenexpert", CODE: "Codekraker", FIGHTER: "Vechter", RACER: "Racer",
+};
+export const LOBBY = { hours: 3, minStake: 1_000n, maxStake: 10_000_000n } as const; // [START]
+
+/** Bedragen voor leider, geweren, machine en horloge komen uit de opdracht. De rest is [START]. */
+export const ORGANIZED = {
+  leaderCost: 25_000n,
+  rifle: { price: 25_000n, max: 2 },
+  bullets: { min: 1, max: 200 },
+  tools: {
+    machine: { name: "Decodeermachine", price: 40_000n, chanceBp: 1_000, lootBp: 13_000 },
+    watch: { name: "Horloge", price: 20_000n, chanceBp: 400, lootBp: 10_000 },
+  },
+  baseChanceBp: 3_500,
+  chancePerRifleBp: 900,
+  chanceForBulletsBp: 1_500,
+  chanceForCarBp: 700,
+  maxChanceBp: 8_500,
+  loot: { min: 250_000n, max: 700_000n },
+  shares: { LEADER: 40, WEAPONS: 20, CODE: 20, DRIVER: 20 },
+  rankPoints: 60,
+} as const;
+export const HIGHWAY = {
+  weaponPrice: 10_000n, // [START]
+  bullets: { min: 1, max: 100 }, // [START]
+  baseChanceBp: 4_000, // [START]
+  chanceForBulletsBp: 2_000, // [START]
+  chanceForCarBp: 1_500, // [START]
+  maxChanceBp: 8_500, // [START]
+  loot: { min: 60_000n, max: 180_000n }, // [START]
+  shares: { LEADER: 50, DRIVER: 50 }, // [START]
+  rankPoints: 30, // [START]
+} as const;
+/** Auto van deze waarde of meer geeft de volle bonus. */
+export const GROUP_CAR_VALUE = 40_000n; // [START]
+export const GROUP_FAIL = { jailChanceBp: 4_000, jailSeconds: { min: 60, max: 180 }, carDamage: 25 } as const; // [START]
+
+/** [START] Vijf bazen op rij. Elke verslagen baas geeft een beloning, bij verlies stopt het. */
+export const DUNGEON = {
+  bullets: { min: 50, max: 2_000 },
+  bosses: [
+    { name: "Baas 1", strength: 500, rewardChanceBp: 9_000, reward: 40_000n },
+    { name: "Baas 2", strength: 1_500, rewardChanceBp: 8_000, reward: 80_000n },
+    { name: "Baas 3", strength: 4_000, rewardChanceBp: 7_000, reward: 160_000n },
+    { name: "Baas 4", strength: 10_000, rewardChanceBp: 6_000, reward: 350_000n },
+    { name: "Baas 5", strength: 25_000, rewardChanceBp: 5_000, reward: 1_000_000n },
+  ],
+  maxChanceBp: 9_500,
+  rankPointsPerBoss: 8,
+} as const;
+
+export const BATTLE = { minChanceBp: 2_000, maxChanceBp: 8_000 } as const; // [START]
+
+/** Uitbetaling is altijd inclusief de inzet. */
+export const CASINO = {
+  minBet: 10n, // [START]
+  houseMaxBet: 1_000_000n, // [START] zolang niemand het object bezit
+  ownerMaxBet: 100_000_000n, // [START]
+  objectPrice: 10_000_000n, // [START]
+  /** `top` is de hoogste uitbetaling als veelvoud van de inzet. De eigenaar moet dat kunnen betalen. */
+  games: {
+    blackjack: { name: "Blackjack", top: 5 },
+    fruit: { name: "Fruitmachine", top: 50 },
+    punto: { name: "Punto banco", top: 9 },
+    poker: { name: "Poker", top: 250 },
+    highlow: { name: "Hoger lager", top: 13 },
+    keno: { name: "Keno", top: 800 },
+    war: { name: "Card war", top: 2 },
+    number: { name: "Nummerspel", top: 9 },
+    roulette: { name: "Roulette", top: 36 },
+  },
+  /** [START] Gewicht per symbool, met uitbetaling voor drie gelijke. Twee kersen geven 2x. */
+  fruit: [
+    { id: "kers", weight: 7, three: 5 },
+    { id: "citroen", weight: 6, three: 7 },
+    { id: "druif", weight: 5, three: 12 },
+    { id: "bel", weight: 3, three: 25 },
+    { id: "zeven", weight: 2, three: 50 },
+  ],
+  fruitTwoCherries: 2,
+  /** Vijf nummers uit 80, twintig trekkingen. Index = aantal goed. */
+  keno: { picks: 5, numbers: 80, drawn: 20, pays: [0, 0, 0, 3, 12, 800] },
+  highlowReturnBp: 9_500, // [START]
+} as const;
+export type CasinoGame = keyof typeof CASINO.games;
+
+export const LOTTERY = { ticketPrice: 1_000n, maxTickets: 1_000, prizeBp: 9_000 } as const; // [START]
+
+/** [START] Handjedruk: inzet per klasse. */
+export const ARM_CLASSES = [1_000n, 5_000n, 25_000n, 100_000n, 500_000n, 2_000_000n, 10_000_000n, 50_000_000n] as const;
+
+export const TUNING = {
+  engine: { name: "Motor", max: 5, priceBp: 1_500, speed: 9 }, // [START]
+  tires: { name: "Banden", max: 5, priceBp: 800, speed: 5 }, // [START]
+  stickers: { name: "Stickers", max: 3, priceBp: 200, speed: 1 }, // [START]
+} as const;
+export type TuningPart = keyof typeof TUNING;
+export const RACE = {
+  minStake: 100n, // [START]
+  maxStake: 10_000_000n, // [START]
+  streetChanceBp: 5_000, // uit de opdracht
+  damage: { min: 1, max: 8 }, // [START]
+  /** Verdeling van de pot op het circuit, in procenten. */
+  circuitPrizes: [60, 30, 10], // [START]
+} as const;
+
 export const BANK = {
   /** Grootste bedrag per opdracht. Ruim binnen BIGINT. */
   maxAmount: 1_000_000_000_000_000n,
@@ -438,5 +561,7 @@ export const JOBS = {
   economySnapshot: HOUR,
   families: HOUR,
   bulletFactory: 5 * MINUTE,
+  lottery: 24 * HOUR,
+  staleGames: 15 * MINUTE,
   cleanup: 24 * HOUR,
 } as const;

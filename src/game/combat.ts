@@ -18,13 +18,17 @@ export const protectionSeconds = (spots: number) => (spots > PROTECTION.manySpot
 export const homeOf = (id: string) => HOMES.find((h) => h.id === id) ?? HOMES[0];
 export interface Defense { rankPoints: number; home: string; guards: number; health: number }
 
-/** basis per rang x woning x lijfwachten / moordervaring, en minder als het doelwit al gewond is. */
-export function bulletsNeeded(target: Defense, murderBp: number): number {
+/** 1 bij gelijke of minder power, oplopend tot maxPowerFactor als het doelwit veel sterker is. */
+export const powerFactor = (target: number, shooter: number) =>
+  Math.min(MURDER.maxPowerFactor, Math.max(1, (target + MURDER.powerBase) / (shooter + MURDER.powerBase)));
+
+/** basis per rang x woning x lijfwachten x powerverschil / moordervaring, en minder als het doelwit al gewond is. */
+export function bulletsNeeded(target: Defense & { power: number }, shooter: { murderBp: number; power: number }): number {
   const base = MURDER.baseBullets[rankIndex(target.rankPoints)]!;
   const home = homeOf(target.home).factorBp / BP;
   const guards = 1 + (target.guards * GUARDS.factorBp) / BP;
-  const experience = 1 + Math.min(murderBp, MURDER.maxExperienceBp) / BP;
-  return Math.max(1, Math.ceil((base * home * guards * (target.health / 100)) / experience));
+  const experience = 1 + Math.min(shooter.murderBp, MURDER.maxExperienceBp) / BP;
+  return Math.max(1, Math.ceil((base * home * guards * powerFactor(target.power, shooter.power) * (target.health / 100)) / experience));
 }
 
 /** Te weinig kogels verwonden het doelwit. Alleen genoeg kogels zijn dodelijk. */

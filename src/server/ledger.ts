@@ -9,6 +9,9 @@ export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL",
   // Premies staan hier in bewaring tot ze worden uitbetaald of afgekocht.
   "KLUIS_PREMIE", "PUT_PREMIE",
   "PUT_FAMILIE", "PUT_ENERGIE", "PUT_OORLOG", "BRON_FAMILIE",
+  "BRON_GROEP", "PUT_GROEP", "BRON_CASINO", "PUT_CASINO", "PUT_TUNEN", "PUT_LOTERIJ",
+  // In bewaring: lopende spellen, uitdagingen en de loterijpot.
+  "KLUIS_CASINO", "KLUIS_UITDAGING", "KLUIS_LOTERIJ",
   "BRON_OWNER", "PUT_OWNER",
 ] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];

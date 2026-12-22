@@ -5,10 +5,11 @@ import Link from "next/link";
 import { carArt } from "@/art";
 import { ActionForm, Submit } from "@/components/forms";
 import { Art, PageTitle, Panel } from "@/components/ui";
-import { CAR_THEFT } from "@/config/balance";
+import { CAR_THEFT, TUNING, type TuningPart } from "@/config/balance";
 import { carModel, repairPrice, sellPrice } from "@/game/cars";
 import { bulletsForCar } from "@/game/family";
 import { formatMoney, formatNumber } from "@/game/format";
+import { carSpeed, tunePrice } from "@/game/race";
 import { db } from "@/server/db";
 import { membershipOf } from "@/server/family";
 import { getOverview } from "@/server/overview";
@@ -55,7 +56,7 @@ export default async function Garage() {
                   <div>
                     <p className="font-semibold">{model.name}</p>
                     <p className="text-sm text-mist">
-                      {car.damage}% schade · {car.country}
+                      {car.damage}% schade · {car.country} · snelheid {carSpeed(car)}
                     </p>
                   </div>
                   <div className="grid gap-2">
@@ -67,6 +68,21 @@ export default async function Garage() {
                         Crushen, {formatNumber(bulletsForCar(model.price, car.damage))} kogels
                       </Submit>
                     )}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(Object.keys(TUNING) as TuningPart[]).map((part) => (
+                        <button
+                          key={part}
+                          type="submit"
+                          name="do"
+                          value={`tune:${car.id}/${part}`}
+                          disabled={off || car[part] >= TUNING[part].max}
+                          className="cursor-pointer rounded border border-lijn px-1 py-1.5 text-sm hover:border-mist disabled:cursor-not-allowed disabled:text-mist"
+                        >
+                          {TUNING[part].name} {car[part]}/{TUNING[part].max}
+                          <span className="block text-mist">{car[part] >= TUNING[part].max ? "Vol" : formatMoney(tunePrice(model.price, part, car[part]))}</span>
+                        </button>
+                      ))}
+                    </div>
                     {car.damage > 0 && (
                       <Submit name="do" value={`repairCar:${car.id}`} quiet disabled={off}>
                         Repareren {formatMoney(repairPrice(model.price, car.damage))}

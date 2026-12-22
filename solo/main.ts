@@ -428,7 +428,7 @@ function murder(s: State, p: P, at: number, name: string, bullets: number): Resu
   p.bullets -= bullets;
   p.newcomerUntil = 0;
   const mine = !p.bot || !t.bot;
-  const needed = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health }, p.murderBp);
+  const needed = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health, power: t.power }, p);
   if (bullets < needed) {
     t.health = woundedHealth(t.health, bullets, needed);
     fight(s, at, `${p.name} schoot op ${t.name}. ${t.name} leeft nog`, mine);
@@ -789,7 +789,7 @@ function botExtra(s: State, b: P, at: number) {
       const t = rivals[rng(Math.max(1, rivals.length))];
       if (!t) return null;
       if (rng(BOTS.murderOneIn) === 0) placeBounty(s, b, at, t.name, 10_000n, rng(2) === 0);
-      const n = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health }, b.murderBp);
+      const n = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health, power: t.power }, b);
       return rng(BOTS.murderOneIn) === 0 && b.bullets >= n && murder(s, b, at, t.name, n);
     }
     case 9: {

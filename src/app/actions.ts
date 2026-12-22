@@ -15,6 +15,9 @@ import { moveBetweenOwnAccounts, transferToPlayer } from "@/server/bank";
 import { buyOffBounty, placeBounty, revealBounty } from "@/server/bounty";
 import { buyCar, buyItem, handleCar, stealCar } from "@/server/cars";
 import { attack, buyBullets, hireDetective, murder, practice, shootPolice } from "@/server/combat";
+import { buyObject, buyTickets, play, playHand, setMaxBet } from "@/server/casino";
+import { getReady, invite, joinLobby, leaveLobby, openLobby, startLobby } from "@/server/lobby";
+import { accept, challenge, streetRace, tuneCar, withdraw } from "@/server/race";
 import { liveCtx } from "@/server/context";
 import { commitCrime } from "@/server/crime";
 import {
@@ -203,6 +206,29 @@ export async function playAction(_: FormState, form: FormData): Promise<FormStat
       case "familyAttack": return attackFamily(liveCtx, { ...base, name: text(form, "name"), bullets: text(form, "bullets") });
       case "familyPost": return postOnForum(liveCtx, { ...base, topicId: id, title: text(form, "title"), body: text(form, "body") });
       case "crush": return crushCar(liveCtx, { ...base, carId: id });
+      case "lobbyOpen": return openLobby(liveCtx, { ...base, kind: id, stake: text(form, "stake"), inviteOnly: form.get("inviteOnly") === "on" });
+      case "lobbyJoin": {
+        const [lobbyId = "", role = ""] = id.split("/");
+        return joinLobby(liveCtx, { ...base, id: lobbyId, role });
+      }
+      case "lobbyInvite": return invite(liveCtx, { ...base, name: text(form, "name") });
+      case "lobbyReady": return getReady(liveCtx, { ...base, choice: Object.fromEntries(["rifles", "bullets", "tool", "carId"].map((k) => [k, text(form, k)])) });
+      case "lobbyLeave": return leaveLobby(liveCtx, base);
+      case "lobbyStart": return startLobby(liveCtx, { ...base, shares: form.getAll("share").map(String) });
+      case "casinoPlay": return play(liveCtx, { ...base, game: id, bet: text(form, "bet"), pick: text(form, "pick") });
+      case "casinoMove": return playHand(liveCtx, { ...base, move: id, hold: form.getAll("hold").map(String) });
+      case "casinoBuy": return buyObject(liveCtx, { ...base, game: id });
+      case "casinoMax": return setMaxBet(liveCtx, { ...base, game: id, amount: text(form, "amount") });
+      case "tickets": return buyTickets(liveCtx, { ...base, amount: text(form, "amount") });
+      case "street": return streetRace(liveCtx, { ...base, carId: text(form, "carId"), amount: text(form, "amount") });
+      case "tune": {
+        const [carId = "", part = ""] = id.split("/");
+        return tuneCar(liveCtx, { ...base, carId, part });
+      }
+      case "raceOpen": return challenge(liveCtx, { ...base, kind: "RACE", amount: text(form, "amount"), carId: text(form, "carId"), forCar: form.get("forCar") === "on" });
+      case "armOpen": return challenge(liveCtx, { ...base, kind: "ARM", amount: id, carId: "", forCar: false });
+      case "accept": return accept(liveCtx, { ...base, id, carId: text(form, "carId") });
+      case "withdraw": return withdraw(liveCtx, { ...base, id });
       case "owner": return useOwnerTool(liveCtx, { ...base, user, tool: id, value: text(form, "value") });
       default: throw new GameError("Onbekende actie.");
     }

@@ -18,7 +18,7 @@ const ACTIVITIES: Record<string, string> = {
   ...Object.fromEntries([...CRIMES, ...KIDNAPS.map((k) => ({ ...k, name: `Gijzeling: ${k.name}` }))].map((c) => [c.id, c.name])),
   auto: "Auto stelen",
 };
-const LINKS: Record<string, string> = { crime: "/misdaad", stealCar: "/auto-stelen", kidnap: "/gijzelen", pimp: "/pimpen", travel: "/reizen", attack: "/powerlijst", range: "/kogels", shoot: "/moord", hide: "/veiligheid", familyWar: "/familie-oorlog" };
+const LINKS: Record<string, string> = { crime: "/misdaad", stealCar: "/auto-stelen", kidnap: "/gijzelen", pimp: "/pimpen", travel: "/reizen", attack: "/powerlijst", range: "/kogels", shoot: "/moord", hide: "/veiligheid", familyWar: "/familie-oorlog", heroicDungeon: "/groepsmisdaad?soort=DUNGEON", highwayRobbery: "/groepsmisdaad?soort=HIGHWAY", organizedCrime: "/groepsmisdaad?soort=ORGANIZED" };
 
 export default async function Headquarters() {
   const { player } = await requireSession();

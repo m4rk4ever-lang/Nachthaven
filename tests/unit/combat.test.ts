@@ -17,12 +17,18 @@ it("bescherming: 30 minuten, 45 bij meer dan 5 spots", () => {
 });
 
 it("kogels: basis x woning x lijfwachten / moordervaring", () => {
-  const target = { rankPoints: 0, home: "geen", guards: 0, health: 100 };
+  const target = { rankPoints: 0, home: "geen", guards: 0, health: 100, power: 0 };
+  const novice = { murderBp: 0, power: 0 };
+  const expert = { murderBp: 10_000, power: 0 };
   expect(MURDER.baseBullets).toHaveLength(RANKS.length);
-  expect(bulletsNeeded(target, 0)).toBe(50);
-  expect(bulletsNeeded({ ...target, home: "landhuis", guards: 10 }, 0)).toBe(375);
-  expect(bulletsNeeded({ ...target, home: "landhuis", guards: 10 }, 10_000)).toBe(188);
-  expect(bulletsNeeded({ ...target, health: 1 }, 10_000)).toBe(1);
+  expect(bulletsNeeded(target, novice)).toBe(50);
+  expect(bulletsNeeded({ ...target, home: "landhuis", guards: 10 }, novice)).toBe(375);
+  expect(bulletsNeeded({ ...target, home: "landhuis", guards: 10 }, expert)).toBe(188);
+  expect(bulletsNeeded({ ...target, health: 1 }, expert)).toBe(1);
+  // Meer power dan de schutter maakt je tot 5x zo moeilijk te vermoorden.
+  expect(bulletsNeeded({ ...target, power: 1_000 }, novice)).toBe(100);
+  expect(bulletsNeeded({ ...target, power: 1_000_000 }, novice)).toBe(250);
+  expect(bulletsNeeded(target, { murderBp: 0, power: 1_000_000 })).toBe(50);
   expect(woundedHealth(100, 49, 50)).toBe(2);
   expect(woundedHealth(1, 1, 50)).toBe(1);
 });

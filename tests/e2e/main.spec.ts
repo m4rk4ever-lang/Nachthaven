@@ -194,3 +194,26 @@ test("fase 4: menu met tabbladen, families en aanmelden", async ({ page, isMobil
     await expect(page.getByText("Je zit nog niet in een familie.")).toBeVisible();
   }
 });
+
+test("fase 5: casino, lobby en handjedruk", async ({ page }) => {
+  await register(page, unique("vijf"));
+  await page.goto("/casino/number");
+  await page.getByLabel("Nummer").fill("3");
+  await page.getByLabel("Inzet").fill("10");
+  await page.getByRole("button", { name: "Spelen" }).click();
+  await expect(page.getByRole("status")).toContainText("Het nummer is");
+  await page.goto("/casino/highlow");
+  await page.getByLabel("Inzet").fill("10");
+  await page.getByRole("button", { name: "Spelen" }).click();
+  await expect(page.getByLabel("Dichte kaart")).toBeVisible();
+  await page.getByRole("button", { name: /Hoger|Lager/ }).and(page.locator(":enabled")).first().click();
+  await expect(page.getByRole("status")).toContainText("De volgende kaart is");
+  await page.goto("/groepsmisdaad?soort=ORGANIZED");
+  await page.getByRole("button", { name: "Lobby openen" }).click();
+  await expect(page.getByRole("heading", { name: "Jouw lobby in Nederland" })).toBeVisible();
+  await page.getByRole("button", { name: "Gereed", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "Gereed", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Lobby sluiten" }).click();
+  await expect(page.getByRole("button", { name: "Lobby openen" })).toBeVisible();
+  for (const path of ["/races", "/loterij", "/handjedruk", "/casino", "/casino/poker"]) expect((await page.goto(path))!.status()).toBe(200);
+});

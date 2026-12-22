@@ -13,6 +13,7 @@ export const MENU: MenuSection[] = [
       { path: "misdaad", name: "Misdaad" },
       { path: "auto-stelen", name: "Auto stelen" },
       { path: "gijzelen", name: "Gijzelen" },
+      { path: "groepsmisdaad", name: "Samen" },
       { path: "pimpen", name: "Pimpen" },
       { path: "gevangenis", name: "Gevangenis" },
     ],
@@ -47,6 +48,15 @@ export const MENU: MenuSection[] = [
       { path: "familie-oorlog", name: "Oorlog" },
       { path: "familie-forum", name: "Forum" },
       { path: "families", name: "Alle families" },
+    ],
+  },
+  {
+    name: "Casino en races",
+    pages: [
+      { path: "casino", name: "Casino" },
+      { path: "races", name: "Races" },
+      { path: "handjedruk", name: "Handjedruk" },
+      { path: "loterij", name: "Loterij" },
     ],
   },
   {

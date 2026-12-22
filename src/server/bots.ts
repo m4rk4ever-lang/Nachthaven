@@ -128,16 +128,16 @@ const EXTRAS: Extra[] = [
     const target = targets[ctx.rng(Math.max(1, targets.length))];
     if (target) await attack(ctx, { playerId, targetName: target.name, key: key() });
   },
-  /** Moord en premies alleen onder bots: echte spelers verliezen niets aan een computerspeler. */
+  /** Moord en premies, op iedereen in hetzelfde land. Bots schieten ook als ze net te weinig kogels hebben. */
   async (ctx, playerId) => {
     const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
-    const rivals = await db.player.findMany({ where: { isBot: true, country: me.country, id: { not: playerId } } });
+    const rivals = await db.player.findMany({ where: { country: me.country, id: { not: playerId } }, take: 500 });
     const rival = rivals[ctx.rng(Math.max(1, rivals.length))];
     if (!rival) return;
     if (ctx.rng(BOTS.murderOneIn) === 0) await polite(() => placeBounty(ctx, { playerId, targetName: rival.name, amount: "10000", anonymous: ctx.rng(2) === 0, key: key() }));
-    if (ctx.rng(BOTS.murderOneIn) === 0 && me.bullets >= bulletsNeeded(rival, me.murderBp)) {
-      await murder(ctx, { playerId, targetName: rival.name, bullets: String(bulletsNeeded(rival, me.murderBp)), key: key() });
-    }
+    if (ctx.rng(BOTS.murderOneIn) !== 0) return;
+    const needed = bulletsNeeded(rival, me);
+    if (me.bullets * 2 >= needed) await murder(ctx, { playerId, targetName: rival.name, bullets: String(Math.min(me.bullets, needed)), key: key() });
   },
   /** Stort, bouwt, houdt de energie op peil en valt soms een andere botfamilie aan. */
   async (ctx, playerId) => {
@@ -157,7 +157,7 @@ const EXTRAS: Extra[] = [
     if (family.account!.balance > BUILDINGS[wish].price * 2n) await polite(() => build(ctx, { playerId, what: wish, amount: "1", key: key() }));
     const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
     if (ctx.rng(BOTS.murderOneIn) !== 0 || me.bullets < FAMILY_WAR.minBullets) return;
-    const rivals = await db.family.findMany({ where: { isBot: true, endedAt: null, id: { not: family.id } } });
+    const rivals = await db.family.findMany({ where: { endedAt: null, id: { not: family.id } } });
     const rival = rivals[ctx.rng(Math.max(1, rivals.length))];
     if (rival) await attackFamily(ctx, { playerId, name: rival.name, bullets: String(me.bullets), key: key() });
   },
