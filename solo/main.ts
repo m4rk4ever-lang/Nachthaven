@@ -5,7 +5,7 @@
 import { SCENES, carArt, itemArt, type Scene } from "@/art";
 import {
   ATTACK, BOTS, BOUNTY, CAR_THEFT, CARS, COOLDOWNS, COUNTRIES, CRIME, CRIMES, DEFENSES, DETECTIVE, FACTORY, GOODS, GUARDS, HOMES, JAIL, KIDNAPS, MURDER, PIMP, PLANES,
-  PLAYER_TYPES, POLICE, PROTECTION, RANGE, RANKS, SMUGGLE, START, TOOLS, WEAPONS, type CooldownAction,
+  PLAYER_TYPES, POLICE, PROTECTION, RANGE, RANKS, SHOP, SMUGGLE, START, TOOLS, WEAPONS, type CooldownAction,
 } from "@/config/balance";
 import { SITE } from "@/config/site";
 import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
@@ -86,6 +86,7 @@ const unpack = (text: string): State => {
 
 let state: State | null = null;
 let notice: { tone: string; text: string } | null = null;
+let noticeUntil = 0;
 let saveFailed = false;
 
 function load() {
@@ -209,7 +210,7 @@ function steal(s: State, p: P, at: number): Result {
   return no(`Mislukt en gepakt. Je zit ${formatDuration(o.jailSeconds)} in de gevangenis.${broke}`);
 }
 
-function buy(s: State, p: P, at: number, id: string): Result {
+function buy(s: State, p: P, at: number, id: string, count = 1): Result {
   const plane = PLANES.find((x) => x.id === id);
   const model = carModel(id);
   const weapon = WEAPONS.find((x) => x.id === id);
@@ -217,16 +218,19 @@ function buy(s: State, p: P, at: number, id: string): Result {
   const item = model ?? plane ?? gear ?? TOOLS.find((x) => x.id === id);
   const stop = blocked(s, p, at);
   if (!item || stop) return stop ?? no("Dit is niet te koop.");
+  const amount = plane || model ? 1 : count;
+  if (!Number.isInteger(amount) || amount < 1 || amount > SHOP.maxPerPurchase) return no(`Kies een aantal van 1 tot en met ${formatNumber(SHOP.maxPerPurchase)}.`);
   if (plane && owned(p)(id)) return no("Dit vliegtuig heb je al.");
   if (model && p.cars.length >= CAR_THEFT.garageSize) return no("Je garage is vol. Verkoop eerst een auto.");
-  const price = weapon ? weaponPrice(item.price, p.type) : item.price;
+  const label = amount === 1 ? item.name : `${formatNumber(amount)}x ${item.name}`;
+  const price = (weapon ? weaponPrice(item.price, p.type) : item.price) * BigInt(amount);
   if (p.cash < price) return no(POOR);
-  cash(s, p, at, item.name, -price);
+  cash(s, p, at, label, -price);
   if (model) p.cars.unshift({ id: s.nextCar++, model: id, damage: 0, country: p.country });
-  else give(p, id, 1);
-  const power = weapon ? weaponPower(weapon.power, p.type) : (gear?.power ?? 0);
+  else give(p, id, amount);
+  const power = (weapon ? weaponPower(weapon.power, p.type) : (gear?.power ?? 0)) * amount;
   p.power += power;
-  return ["goed", `${item.name} gekocht voor ${formatMoney(price)}.${power ? ` Je power stijgt met ${formatNumber(power)}.` : ""}`];
+  return ["goed", `${label} gekocht voor ${formatMoney(price)}.${power ? ` Je power stijgt met ${formatNumber(power)}.` : ""}`];
 }
 
 function handleCar(s: State, p: P, at: number, id: number, what: "sell" | "repair"): Result {
@@ -701,6 +705,38 @@ const crimePage = (s: State, me: P, now: number, kind: CrimeKind) => {
         return `<div class="misdaad">${art(itemArt(c.id))}<div class="vul"><b>${c.name}</b><p class="mist klein">${formatMoney(c.reward.min)} tot ${formatMoney(c.reward.max)}${st.attempts ? ` · ${formatNumber(st.successes)} van ${formatNumber(st.attempts)} gelukt` : ""}</p>${bar(chance / 100)}</div><b class="kans">${formatChance(chance)}</b>${play(`${kind}:${c.id}`, k ? "Gijzelen" : "Plegen", !!t, true, `${k ? "Gijzelen" : "Plegen"}: ${c.name}`)}</div>`;
       }).join(""));
 };
+/** Gekozen aantallen in de winkel. Blijven staan na een aankoop. */
+const quantity = new Map<string, string>();
+/** Totaalprijs op de knop, en uit als het niet kan. */
+function updateShop() {
+  const me = state?.players[0];
+  if (!me) return;
+  for (const box of document.querySelectorAll<HTMLElement>(".koop")) {
+    const text = box.querySelector("input")!.value.trim();
+    const amount = /^\d{1,5}$/.test(text) ? BigInt(text) : 0n;
+    const total = BigInt(box.dataset.price!) * amount;
+    const button = box.querySelector<HTMLButtonElement>("[data-do]")!;
+    button.textContent = formatMoney(total);
+    button.disabled = amount < 1n || amount > BigInt(SHOP.maxPerPurchase) || total > me.cash || me.jail > Date.now();
+  }
+}
+document.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (!el.closest(".koop")) return;
+  quantity.set(el.id.slice(2), el.value.trim());
+  updateShop();
+});
+document.addEventListener("click", (e) => {
+  const set = (e.target as HTMLElement).closest<HTMLElement>("[data-set]");
+  if (!set || !state) return;
+  const box = set.closest<HTMLElement>(".koop")!;
+  const input = box.querySelector("input")!;
+  const most = state.players[0]!.cash / BigInt(box.dataset.price!);
+  input.value = set.dataset.set === "max" ? String(most > BigInt(SHOP.maxPerPurchase) ? SHOP.maxPerPurchase : most) : set.dataset.set!;
+  quantity.set(input.id.slice(2), input.value);
+  updateShop();
+});
+
 const namesList = (s: State) => `<datalist id="namen">${s.players.slice(1).map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>`;
 const LINKS: Partial<Record<CooldownAction, View>> = { crime: "misdaad", stealCar: "autostelen", kidnap: "gijzelen", pimp: "pimpen", travel: "reizen", attack: "powerlijst", range: "kogels", shoot: "moord", hide: "veiligheid" };
 const ACTIVITIES = [...CRIMES.map((c) => ({ id: c.id as string, name: c.name as string })), ...KIDNAPS.map((k) => ({ id: k.id, name: `Gijzeling: ${k.name}` })), { id: "auto", name: "Auto stelen" }];
@@ -738,12 +774,16 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
       + (me.cars.length ? `<p><a href="#garage">Naar je garage (${me.cars.length})</a></p>` : "");
   },
   winkel(s, me, now) {
+    const many = (x: { id: string; name: string; price: bigint }, svg: string, text: string) => {
+      const n = quantity.get(x.id) ?? "1";
+      return card(svg, x.name, text, `<div class="koop" data-price="${x.price}"><input id="q-${x.id}" aria-label="Aantal ${x.name}" inputmode="numeric" value="${esc(n)}"><div class="snel"><button data-set="10">10</button><button data-set="100">100</button><button data-set="max">Max</button></div>${play(`buy:${x.id}`, "", false, true, `Kopen: ${x.name}`)}</div>`);
+    };
     const shop = (x: { id: string; name: string; price: bigint }, svg: string, text: string, have = false) =>
       card(svg, x.name, text, play(`buy:${x.id}`, have ? "In bezit" : formatMoney(x.price), have || me.jail > now || me.cash < x.price, false, `Kopen: ${x.name}`));
     return title("Winkel", `Je betaalt contant. Wapens en verdediging verhogen je power. Je hebt nu ${formatNumber(me.power)} power.`, "aanval")
-      + panel("Wapens", cards(WEAPONS.map((w) => shop({ ...w, price: weaponPrice(w.price, me.type) }, itemArt(w.id), `${formatNumber(weaponPower(w.power, me.type))} power. Je hebt er ${owned(me)(w.id)}.`))))
-      + panel("Verdediging", cards(DEFENSES.map((d) => shop(d, itemArt(d.id), `${formatNumber(d.power)} power. Je hebt er ${owned(me)(d.id)}.`))))
-      + panel("Gereedschap", cards(TOOLS.map((t) => shop(t, itemArt(t.id), `${t.bonusBp ? `${formatChance(t.bonusBp)} extra kans. ` : ""}Je hebt er ${owned(me)(t.id)}.`))))
+      + panel("Wapens", cards(WEAPONS.map((w) => many({ ...w, price: weaponPrice(w.price, me.type) }, itemArt(w.id), `${formatNumber(weaponPower(w.power, me.type))} power. Je hebt er ${formatNumber(owned(me)(w.id))}.`))))
+      + panel("Verdediging", cards(DEFENSES.map((d) => many(d, itemArt(d.id), `${formatNumber(d.power)} power. Je hebt er ${formatNumber(owned(me)(d.id))}.`))))
+      + panel("Gereedschap", cards(TOOLS.map((t) => many(t, itemArt(t.id), `${t.bonusBp ? `${formatChance(t.bonusBp)} extra kans. ` : ""}Je hebt er ${owned(me)(t.id)}.`))))
       + panel("Showroom", cards(CARS.map((c) => shop(c, carArt(c.id), "Zonder schade"))))
       + panel("Vliegtuigen", cards(PLANES.map((p) => shop(p, itemArt(p.id), `Reizen in ${p.travelSeconds / 60} min`, !!owned(me)(p.id)))));
   },
@@ -923,7 +963,10 @@ function draw() {
   if (me.jail > now) items.push(["Gevangenis", `<span class="slecht">${timer(me.jail, "Vrij")}</span>`, true]);
   $("#status").innerHTML = items.map(([k, val, w]) => `<div${w ? ' class="w"' : ""}><dt>${k}</dt><dd>${val}</dd></div>`).join("");
   $("main").innerHTML = (saveFailed ? `<p class="melding slecht">Je browser bewaart niets. Kopieer je spelcode bij Data voordat je sluit.</p>` : "")
-    + (notice ? `<p class="melding ${notice.tone}" role="status">${esc(notice.text)}</p>` : "") + PAGES[v](s, me, now);
+    + PAGES[v](s, me, now);
+  $("#toast").classList.toggle("laag", !s.owner.on);
+  $("#toast").innerHTML = notice ? `<p class="melding ${notice.tone}" role="status">${esc(notice.text)}</p>` : "";
+  updateShop();
 }
 
 /** Voert een handeling uit op de laatste stand, bewaart en tekent opnieuw. */
@@ -931,10 +974,9 @@ function act(work: (s: State, me: P, now: number) => Result) {
   if (!state) return;
   const [tone, text] = work(state, state.players[0]!, Date.now());
   notice = { tone, text };
+  noticeUntil = Date.now() + 6_000;
   save();
   draw();
-  // Op een telefoon staat het formulier vaak lager dan de melding.
-  if ($(".melding").getBoundingClientRect().top < $("#status").getBoundingClientRect().bottom) scrollTo(0, 0);
 }
 
 /** Schuift de wereld vooruit: alles wat gepland staat komt dichterbij en de bots spelen door. */
@@ -1016,7 +1058,7 @@ document.addEventListener("click", (e) => {
       case "crime":
       case "kidnap": return crime(s, me, now, action, id);
       case "steal": return steal(s, me, now);
-      case "buy": return buy(s, me, now, id);
+      case "buy": return buy(s, me, now, id, quantity.has(id) ? Number(quantity.get(id)) : 1);
       case "sell":
       case "repair": return handleCar(s, me, now, Number(id), action);
       case "breakout":
@@ -1067,7 +1109,8 @@ document.addEventListener("submit", (e) => {
     $("#startfout").textContent = bad;
     if (bad) return;
     state = newGame(name, $<HTMLInputElement>("[name=type]:checked").value as Type);
-    notice = { tone: "goed", text: `Welkom, ${name}. Kies hieronder je eerste misdaad.` };
+    notice = { tone: "goed", text: `Welkom, ${name}. Kies je eerste misdaad.` };
+    noticeUntil = Date.now() + 8_000;
     location.hash = "misdaad";
     save();
     draw();
@@ -1151,8 +1194,8 @@ document.addEventListener("submit", (e) => {
     const area = $<HTMLTextAreaElement>("#spelcode");
     const tell = (tone: string, text: string) => {
       notice = { tone, text };
+      noticeUntil = Date.now() + 10_000;
       draw();
-      scrollTo(0, 0);
     };
     if (choice === "kopie") {
       area.select();
@@ -1196,6 +1239,10 @@ setInterval(() => {
   if (!state) return;
   const now = Date.now();
   let redraw = false;
+  if (notice && now > noticeUntil) {
+    notice = null;
+    $("#toast").innerHTML = "";
+  }
   for (const el of document.querySelectorAll<HTMLElement>("[data-until]")) {
     const left = (Number(el.dataset.until) - now) / 1_000;
     const text = left > 0 ? formatDuration(left) : el.dataset.done!;

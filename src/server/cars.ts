@@ -1,9 +1,10 @@
-import { CAR_THEFT, DEFENSES, PLANES, TOOLS, WEAPONS } from "@/config/balance";
+import { CAR_THEFT, DEFENSES, PLANES, SHOP, TOOLS, WEAPONS } from "@/config/balance";
 import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
 import { weaponPower, weaponPrice } from "@/game/combat";
 import { formatDuration, formatMoney, formatNumber } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
 import { runPlayerAction, type ActionResult } from "./action";
+import { countOrThrow } from "./combat";
 import type { Ctx } from "./context";
 import type { Tx } from "./db";
 import { GameError } from "./errors";
@@ -11,27 +12,34 @@ import { changeItem, ownedItems } from "./items";
 import { post } from "./ledger";
 import { assertFree, useCooldown } from "./timers";
 
+/** Past in de kolom (INT) in de database. */
+const MAX_POWER = 2_000_000_000;
+
 type Input = { playerId: string; key: string };
 
-export async function buyItem(ctx: Ctx, { playerId, key, itemId }: Input & { itemId: string }): Promise<ActionResult> {
+export async function buyItem(ctx: Ctx, { playerId, key, itemId, amount: raw = "1" }: Input & { itemId: string; amount?: string }): Promise<ActionResult> {
   const plane = PLANES.find((p) => p.id === itemId);
   const weapon = WEAPONS.find((w) => w.id === itemId);
   const gear = weapon ?? DEFENSES.find((d) => d.id === itemId);
   const item = plane ?? gear ?? TOOLS.find((t) => t.id === itemId);
   if (!item) throw new GameError("Dit is niet te koop.");
+  const amount = plane ? 1 : countOrThrow(raw);
+  if (amount > SHOP.maxPerPurchase) throw new GameError(`Je kunt er ${formatNumber(SHOP.maxPerPurchase)} tegelijk kopen.`);
+  const label = amount === 1 ? item.name : `${formatNumber(amount)}x ${item.name}`;
   return runPlayerAction(ctx, { playerId, key, action: "buyItem" }, async (tx, player, now) => {
     await assertFree(tx, playerId, now);
     if (plane && (await ownedItems(tx, playerId))(itemId) > 0) throw new GameError("Dit vliegtuig heb je al.");
-    const price = weapon ? weaponPrice(item.price, player.type) : item.price;
+    const price = (weapon ? weaponPrice(item.price, player.type) : item.price) * BigInt(amount);
     await post(tx, now, "AANKOOP", [
       { account: { playerId, kind: "CASH" }, amount: -price },
       { account: { system: "PUT_WINKEL" }, amount: price },
-    ], item.name);
-    await changeItem(tx, playerId, itemId, 1);
-    if (!gear) return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(price)}.` };
-    const power = weapon ? weaponPower(gear.power, player.type) : gear.power;
+    ], label);
+    await changeItem(tx, playerId, itemId, amount);
+    if (!gear) return { tone: "goed", message: `${label} gekocht voor ${formatMoney(price)}.` };
+    const power = (weapon ? weaponPower(gear.power, player.type) : gear.power) * amount;
+    if (player.power + power > MAX_POWER) throw new GameError("Meer power kan niet.");
     await tx.player.update({ where: { id: playerId }, data: { power: { increment: power } } });
-    return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(price)}. Je power stijgt met ${formatNumber(power)}.` };
+    return { tone: "goed", message: `${label} gekocht voor ${formatMoney(price)}. Je power stijgt met ${formatNumber(power)}.` };
   });
 }
 

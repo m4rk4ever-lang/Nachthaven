@@ -10,7 +10,7 @@ export function Notice({ state }: { state: FormState }) {
   if (!state?.message) return null;
   const tone = { goed: "border-goed text-goed", slecht: "border-slecht text-slecht", neutraal: "border-mist text-tekst" };
   return (
-    <p role="status" className={`border-l-2 bg-kade px-3 py-2 ${tone[state.tone]}`}>
+    <p role="status" className={`sticky top-40 z-[5] border-l-2 bg-staal shadow-lg shadow-black/40 md:top-[72px] px-3 py-2 ${tone[state.tone]}`}>
       {state.message}
     </p>
   );

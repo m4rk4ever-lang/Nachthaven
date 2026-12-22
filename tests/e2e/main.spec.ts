@@ -163,8 +163,13 @@ test("fase 3: wapen kopen, powerlijst en veiligheid", async ({ page, browser }) 
   await other.close();
   await register(page, unique("drie"));
   await page.goto("/winkel");
+  await page.getByLabel("Aantal Leren jas").fill("1");
+  await page.getByLabel("Aantal Boksbeugel").fill("2");
+  await expect(page.getByRole("button", { name: "Kopen: Boksbeugel" })).toBeDisabled();
+  await page.getByLabel("Aantal Boksbeugel").fill("1");
   await page.getByRole("button", { name: "Kopen: Boksbeugel" }).click();
   await expect(page.getByRole("status")).toContainText("Je power stijgt met 5");
+  await expect(page.getByRole("status")).toBeInViewport();
   await page.goto("/powerlijst");
   await expect(page.getByText("Nieuwkomer").first()).toBeVisible();
   for (const path of ["/moord", "/premies", "/politie", "/kogels", "/veiligheid"]) {

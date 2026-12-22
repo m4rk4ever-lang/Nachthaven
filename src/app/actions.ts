@@ -155,7 +155,7 @@ export async function playAction(_: FormState, form: FormData): Promise<FormStat
     const [action = "", id = ""] = text(form, "do").split(":");
     switch (action) {
       case "steal": return stealCar(liveCtx, base);
-      case "buyItem": return buyItem(liveCtx, { ...base, itemId: id });
+      case "buyItem": return buyItem(liveCtx, { ...base, itemId: id, amount: text(form, `amount-${id}`) || "1" });
       case "buyCar": return buyCar(liveCtx, { ...base, modelId: id });
       case "sellCar": return handleCar(liveCtx, { ...base, carId: id, what: "sell" });
       case "repairCar": return handleCar(liveCtx, { ...base, carId: id, what: "repair" });

@@ -212,6 +212,19 @@ it("politie: 5 agenten per kwartier voor iedereen samen", async () => {
   await expect(go(a)).resolves.toMatchObject({ tone: "goed" });
 });
 
+it("winkel: 100 stuks in één keer, precies betaald en nooit meer dan je hebt", async () => {
+  const { ctx } = testCtx();
+  const { a } = await pair(ctx);
+  await give(ctx, a, 149_500n);
+  const buy = (amount: string) => buyItem(ctx, { playerId: a, itemId: "mes", amount, key: key() });
+  await buy("100");
+  expect((await balances(a)).cash).toBe(0n);
+  expect((await get(a)).power).toBe(1_600);
+  expect((await db.item.findFirstOrThrow({ where: { playerId: a, itemId: "mes" } })).quantity).toBe(100);
+  await expect(buy("1")).rejects.toThrow("niet genoeg contant");
+  for (const bad of ["0", "-1", "1,5", "10.001", "x"]) await expect(buy(bad)).rejects.toThrow();
+});
+
 it("ziekenhuis, bescherming, woning en lijfwachten", async () => {
   const { ctx } = testCtx("win");
   const { a } = await pair(ctx);

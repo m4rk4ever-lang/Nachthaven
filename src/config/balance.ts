@@ -201,6 +201,9 @@ export const PIMP = {
   rankPoints: 2, // [START]
 } as const;
 
+/** Grootste aantal per aankoop in de winkel. */
+export const SHOP = { maxPerPurchase: 10_000 } as const;
+
 /** [START] Elk stuk telt op bij je power. Drugsdealers betalen 5% minder voor wapens, wetenschappers krijgen 5% meer power bij wapens. */
 export const WEAPONS = [
   { id: "boksbeugel", name: "Boksbeugel", price: 500n, power: 5 },
