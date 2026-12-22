@@ -37,7 +37,7 @@ test("nieuwe speler pleegt binnen 2 minuten een misdaad", async ({ page }) => {
   expect(Date.now() - started).toBeLessThan(120_000);
   await page.goto("/hoofdkwartier");
   // Dubbelklik telt als één poging.
-  await expect(page.getByRole("row", { name: /Portemonnee/ })).toContainText(/[01]1$/);
+  await expect(page.getByRole("row", { name: /^Portemonnee/ })).toContainText(/[01]1$/);
 });
 
 test("bank, verificatie en overmaken", async ({ page, browser }) => {
