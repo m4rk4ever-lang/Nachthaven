@@ -65,10 +65,14 @@ export const COOLDOWNS = {
   stealCar: { name: "Auto stelen", seconds: 5 * MINUTE, phase: 2 },
   kidnap: { name: "Gijzelen", seconds: 5 * MINUTE, phase: 2 },
   pimp: { name: "Pimpen", seconds: 5 * MINUTE, phase: 2 },
+  /** Geldt voor een moordpoging. */
   shoot: { name: "Schieten", seconds: 30 * MINUTE, phase: 3 },
   heroicDungeon: { name: "Heroic dungeon", seconds: 2 * HOUR, phase: 5 },
   highwayRobbery: { name: "Snelwegoverval", seconds: 3 * HOUR, phase: 5 },
   organizedCrime: { name: "Georganiseerde misdaad", seconds: 12 * HOUR, phase: 5 },
+  attack: { name: "Attack", seconds: 10 * MINUTE, phase: 3 }, // [START]
+  range: { name: "Schietbaan", seconds: 10 * MINUTE, phase: 3 }, // [START]
+  hide: { name: "Onderduiken", seconds: 12 * HOUR, phase: 3 }, // [START]
   travel: { name: "Reizen", seconds: 75 * MINUTE, phase: 2 },
   landownerRobbery: { name: "Landowner-overval", seconds: 24 * HOUR, phase: 6 },
 } as const;
@@ -197,6 +201,96 @@ export const PIMP = {
   rankPoints: 2, // [START]
 } as const;
 
+/** [START] Elk stuk telt op bij je power. Drugsdealers betalen 5% minder voor wapens, wetenschappers krijgen 5% meer power bij wapens. */
+export const WEAPONS = [
+  { id: "boksbeugel", name: "Boksbeugel", price: 500n, power: 5 },
+  { id: "mes", name: "Mes", price: 1_500n, power: 16 },
+  { id: "pistool", name: "Pistool", price: 6_000n, power: 66 },
+  { id: "revolver", name: "Revolver", price: 12_000n, power: 135 },
+  { id: "jachtgeweer", name: "Jachtgeweer", price: 30_000n, power: 350 },
+  { id: "machinepistool", name: "Machinepistool", price: 75_000n, power: 900 },
+  { id: "sluipschutter", name: "Sluipschuttersgeweer", price: 200_000n, power: 2_500 },
+  { id: "granaatwerper", name: "Granaatwerper", price: 600_000n, power: 7_800 },
+] as const;
+export const DEFENSES = [
+  { id: "jas", name: "Leren jas", price: 800n, power: 8 },
+  { id: "helm", name: "Helm", price: 4_000n, power: 43 },
+  { id: "vest", name: "Kogelvrij vest", price: 18_000n, power: 205 },
+  { id: "hond", name: "Waakhond", price: 45_000n, power: 530 },
+  { id: "deur", name: "Gepantserde deur", price: 150_000n, power: 1_850 },
+] as const;
+
+export const ATTACK = {
+  /** Kans = 50% + voorsprong in power, tot het maximum. */
+  baseChanceBp: 5_000, // [START]
+  maxChanceBp: 9_000, // [START]
+  /** Deel van het contante geld van het doelwit. */
+  lootBp: { min: 2_000, max: 6_000 }, // [START]
+  rankPoints: 5, // [START]
+  /** Gezondheid die een mislukte aanval kost. */
+  failDamage: { min: 5, max: 15 }, // [START]
+} as const;
+
+export const PROTECTION = {
+  /** Uit de opdracht: 30 minuten, of 45 bij meer dan 5 spots. Spots komen in fase 6. */
+  seconds: 30 * MINUTE,
+  secondsManySpots: 45 * MINUTE,
+  manySpots: 5,
+  price: 5_000n, // [START]
+  newcomerHours: 72, // [START] vervalt zodra je zelf aanvalt
+  afterDeathHours: 24, // [START]
+  hideHours: [2, 4, 8], // [START]
+  hidePricePerHour: 2_500n, // [START]
+} as const;
+
+export const DETECTIVE = {
+  hours: [1, 2, 3, 4],
+  followHours: 2,
+  pricePerHour: 5_000n, // [START]
+  /** [START] Zoektijd is willekeurig tussen min en max minuten. Vier uur huren vindt dus altijd. */
+  searchMinutes: { min: 10, max: 240 },
+} as const;
+
+export const MURDER = {
+  /** [START] Kogels per rang van het doelwit, van Empty-Suit tot Godfather. */
+  baseBullets: [50, 100, 200, 350, 550, 800, 1_200, 1_700, 2_400, 3_300, 4_500, 6_000, 8_000, 10_500, 14_000],
+  /** Moordervaring in basispunten. Bij het maximum heb je de helft van de kogels nodig. */
+  maxExperienceBp: 10_000, // [START]
+  maxRanksAhead: 1, // doelwitten met 2 of meer rangen voorsprong kunnen niet
+  killerShareBp: 8_000,
+  heirShareBp: 1_500,
+  rankPoints: 40, // [START]
+} as const;
+
+export const RANGE = { bullets: 10, price: 1_000n, gainBp: 100 } as const; // [START]
+
+/** [START] `factorBp` vermenigvuldigt het aantal kogels dat een dader nodig heeft. */
+export const HOMES = [
+  { id: "geen", name: "Geen woning", price: 0n, factorBp: 10_000 },
+  { id: "zolder", name: "Zolderkamer", price: 10_000n, factorBp: 12_000 },
+  { id: "rijtjeshuis", name: "Rijtjeshuis", price: 75_000n, factorBp: 15_000 },
+  { id: "penthouse", name: "Penthouse", price: 400_000n, factorBp: 20_000 },
+  { id: "landhuis", name: "Landhuis", price: 1_500_000n, factorBp: 30_000 },
+] as const;
+export const GUARDS = { max: 10, price: 20_000n, factorBp: 1_500 } as const; // [START]
+
+export const HOSPITAL = { pricePerPoint: 100n } as const; // [START]
+
+export const FACTORY = { perRound: 100, maxStock: 5_000, price: 25n } as const; // [START] per land
+
+export const POLICE = {
+  roundSeconds: 15 * MINUTE,
+  agents: 5, // [START] per land per ronde, voor alle spelers samen
+  bullets: 20, // [START]
+  chanceBp: 4_000, // [START] plus de helft van je moordervaring
+  reward: { min: 2_000n, max: 8_000n }, // [START]
+  rankPoints: 6, // [START]
+  damage: { min: 10, max: 25 }, // [START]
+  minHealth: 26, // [START] daaronder is het te gevaarlijk
+} as const;
+
+export const BOUNTY = { min: 10_000n, anonymousExtraBp: 2_500, buyOffTimes: 2n, revealTimes: 3n } as const; // min is [START]
+
 export const BANK = {
   /** Grootste bedrag per opdracht. Ruim binnen BIGINT. */
   maxAmount: 1_000_000_000_000_000n,
@@ -254,5 +348,6 @@ export const BOTS = {
 export const JOBS = {
   referralRewards: 5 * MINUTE,
   economySnapshot: HOUR,
+  bulletFactory: 5 * MINUTE,
   cleanup: 24 * HOUR,
 } as const;

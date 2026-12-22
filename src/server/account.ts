@@ -1,6 +1,6 @@
 import { hash, verify } from "@node-rs/argon2";
 import { z } from "zod";
-import { PROFILE, SECURITY, START } from "@/config/balance";
+import { PROFILE, PROTECTION, SECURITY, START } from "@/config/balance";
 import { SITE } from "@/config/site";
 import { Prisma, type EmailTokenKind } from "@/generated/prisma/client";
 import type { Ctx } from "./context";
@@ -67,6 +67,8 @@ export async function createPlayer(
           isBot: data.isBot ?? false,
           health: START.health,
           country: START.country,
+          // Bots spelen meteen volop mee.
+          newcomerUntil: data.isBot ? null : new Date(now.getTime() + hours(PROTECTION.newcomerHours)),
           createdAt: now,
           accounts: { create: [{ kind: "CASH" }, { kind: "BANK" }] },
         },

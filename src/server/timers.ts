@@ -16,6 +16,13 @@ export async function useCooldown(tx: Tx, playerId: string, action: CooldownActi
   await tx.cooldown.upsert({ where: id, create: { playerId, action, readyAt }, update: { readyAt } });
 }
 
+/** Wie is ondergedoken, blijft binnen. */
+export function assertNotHidden(player: { hiddenUntil: Date | null }, now: Date) {
+  if (player.hiddenUntil && player.hiddenUntil > now) {
+    throw new GameError(`Je bent ondergedoken, nog ${formatDuration(secondsLeft(player.hiddenUntil, now))}. Kom eerst tevoorschijn.`);
+  }
+}
+
 export async function assertFree(tx: Tx, playerId: string, now: Date) {
   const stay = await tx.jailStay.findFirst({ where: { playerId, until: { gt: now } }, orderBy: { until: "desc" } });
   if (stay) throw new GameError(`Je zit in de gevangenis, nog ${formatDuration(secondsLeft(stay.until, now))}.`);

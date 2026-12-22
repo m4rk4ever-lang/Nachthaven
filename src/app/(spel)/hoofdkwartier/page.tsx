@@ -15,7 +15,7 @@ const ACTIVITIES: Record<string, string> = {
   ...Object.fromEntries([...CRIMES, ...KIDNAPS.map((k) => ({ ...k, name: `Gijzeling: ${k.name}` }))].map((c) => [c.id, c.name])),
   auto: "Auto stelen",
 };
-const LINKS: Record<string, string> = { crime: "/misdaad", stealCar: "/auto-stelen", kidnap: "/gijzelen", pimp: "/pimpen", travel: "/reizen" };
+const LINKS: Record<string, string> = { crime: "/misdaad", stealCar: "/auto-stelen", kidnap: "/gijzelen", pimp: "/pimpen", travel: "/reizen", attack: "/powerlijst", range: "/kogels", shoot: "/moord", hide: "/veiligheid" };
 
 export default async function Headquarters() {
   const { player } = await requireSession();
@@ -24,6 +24,12 @@ export default async function Headquarters() {
     db.crimeStat.findMany({ where: { playerId: player.id } }),
     db.crimeAttempt.findMany({ orderBy: { id: "desc" }, take: 8, include: { player: { select: { name: true } } } }),
   ]);
+  const fights = await db.combatLog.findMany({
+    where: { kind: { not: "POLICE" } },
+    orderBy: { id: "desc" },
+    take: 6,
+    include: { attacker: { select: { name: true } }, target: { select: { name: true } } },
+  });
   const rank = RANKS[o.rank.index]!;
   return (
     <>
@@ -98,6 +104,22 @@ export default async function Headquarters() {
             </table>
           </Panel>
         </div>
+        {fights.length > 0 && (
+          <Panel title="Aanvallen" flush>
+            <table className="tabel">
+              <tbody>
+                {fights.map((f) => (
+                  <tr key={String(f.id)}>
+                    <td className="whitespace-nowrap text-mist">{formatDateTime(f.createdAt).slice(-5)}</td>
+                    <td className="w-full">
+                      {f.attacker.name} {f.kind === "MURDER" ? (f.success ? "vermoordde" : "schoot op") : f.success ? "beroofde" : "viel aan"} {f.target?.name}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        )}
         <Panel title="Op straat" flush>
           <table className="tabel">
             <tbody>

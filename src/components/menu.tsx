@@ -10,6 +10,7 @@ type Group = { name: string; links: [string, string][] };
 const BASE: Group[] = [
   { name: "Spel", links: [["/hoofdkwartier", "Hoofdkwartier"], ["/misdaad", "Misdaad"], ["/auto-stelen", "Auto stelen"], ["/gijzelen", "Gijzelen"], ["/pimpen", "Pimpen"], ["/gevangenis", "Gevangenis"]] },
   { name: "Geld", links: [["/bank", "Bank"], ["/winkel", "Winkel"], ["/garage", "Garage"], ["/reizen", "Reizen"], ["/smokkelen", "Smokkelen"]] },
+  { name: "Strijd", links: [["/powerlijst", "Powerlijst"], ["/moord", "Moord"], ["/premies", "Premielijst"], ["/politie", "Politie"], ["/kogels", "Kogels"], ["/veiligheid", "Veiligheid"]] },
   { name: "Speler", links: [["/profiel", "Mijn profiel"], ["/vrienden", "Vrienden"], ["/uitnodigen", "Uitnodigen"], ["/rangen", "Rangen"]] },
 ];
 

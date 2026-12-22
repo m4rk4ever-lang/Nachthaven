@@ -4,8 +4,9 @@ import { playAction } from "@/app/actions";
 import { carArt, itemArt } from "@/art";
 import { ActionForm, Submit } from "@/components/forms";
 import { Art, PageTitle, Panel } from "@/components/ui";
-import { CARS, PLANES, TOOLS } from "@/config/balance";
-import { formatChance, formatMoney } from "@/game/format";
+import { CARS, DEFENSES, PLANES, TOOLS, WEAPONS } from "@/config/balance";
+import { weaponPower, weaponPrice } from "@/game/combat";
+import { formatChance, formatMoney, formatNumber } from "@/game/format";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
 
@@ -29,11 +30,21 @@ export default async function Shop() {
   const grid = "grid gap-4 sm:grid-cols-2 lg:grid-cols-4";
   return (
     <>
-      <PageTitle scene="garage" title="Winkel">
-        Je betaalt contant. Wapens en verdediging komen in fase 3.
+      <PageTitle scene="aanval" title="Winkel">
+        Je betaalt contant. Wapens en verdediging verhogen je power. Je hebt nu {formatNumber(o.player.power)} power.
       </PageTitle>
       <ActionForm action={playAction} className="grid gap-5">
         <input type="hidden" name="key" value={randomUUID()} />
+        <Panel title="Wapens">
+          <ul className={grid}>
+            {WEAPONS.map((w) =>
+              card({ ...w, price: weaponPrice(w.price, player.type) }, itemArt(w.id), "buyItem", `${formatNumber(weaponPower(w.power, player.type))} power. Je hebt er ${o.owned(w.id)}.`),
+            )}
+          </ul>
+        </Panel>
+        <Panel title="Verdediging">
+          <ul className={grid}>{DEFENSES.map((d) => card(d, itemArt(d.id), "buyItem", `${formatNumber(d.power)} power. Je hebt er ${o.owned(d.id)}.`))}</ul>
+        </Panel>
         <Panel title="Gereedschap">
           <ul className={grid}>
             {TOOLS.map((t) => card(t, itemArt(t.id), "buyItem", `${t.bonusBp ? `${formatChance(t.bonusBp)} extra kans. ` : ""}Je hebt er ${o.owned(t.id)}.`))}

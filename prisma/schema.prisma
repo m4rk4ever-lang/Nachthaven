@@ -100,6 +100,29 @@ model Player {
   /// Laatste hele uur waarin smokkelen meetelde voor rang.
   smuggleHour DateTime? @db.Timestamptz(3)
 
+  /// Moordervaring in basispunten, van de schietbaan.
+  murderBp       Int       @default(0)
+  murderPoints   Int       @default(0)
+  deaths         Int       @default(0)
+  home           String    @default("geen")
+  guards         Int       @default(0)
+  /// Gekochte bescherming tegen Attack.
+  protectedUntil DateTime? @db.Timestamptz(3)
+  /// Nieuwkomer of net overleden: beschermd tegen Attack en moord.
+  newcomerUntil  DateTime? @db.Timestamptz(3)
+  hiddenUntil    DateTime? @db.Timestamptz(3)
+  /// Begunstigde van het testament.
+  heirId         String?   @db.Uuid
+
+  heir              Player?           @relation("testament", fields: [heirId], references: [id], onDelete: SetNull)
+  heirOf            Player[]          @relation("testament")
+  attacksMade       CombatLog[]       @relation("attacker")
+  attacksReceived   CombatLog[]       @relation("target")
+  detectives        DetectiveHire[]   @relation("hirer")
+  followedBy        DetectiveHire[]   @relation("followed")
+  bountiesPlaced    Bounty[]          @relation("placer")
+  bountiesOnMe      Bounty[]          @relation("bountyTarget")
+  reveals           BountyReveal[]
   cars              Car[]
   items             Item[]
   pimp              PimpState?
@@ -116,6 +139,7 @@ model Player {
   referredBy        Referral?        @relation("referred")
 
   @@index([rankPoints(sort: Desc)])
+  @@index([power(sort: Desc)])
 }
 
 /// Contant en bank per speler, plus systeemrekeningen (bronnen en putten).
@@ -283,6 +307,79 @@ model SmugglePrice {
   price   BigInt
 
   @@id([hourAt, country, goodId])
+}
+
+enum CombatKind {
+  ATTACK
+  MURDER
+  POLICE
+}
+
+model CombatLog {
+  id         BigInt     @id @default(autoincrement())
+  kind       CombatKind
+  attackerId String     @db.Uuid
+  targetId   String?    @db.Uuid
+  success    Boolean
+  amount     BigInt     @default(0)
+  bullets    Int        @default(0)
+  createdAt  DateTime   @db.Timestamptz(3)
+  attacker   Player     @relation("attacker", fields: [attackerId], references: [id], onDelete: Cascade)
+  target     Player?    @relation("target", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([attackerId, id(sort: Desc)])
+  @@index([targetId, id(sort: Desc)])
+}
+
+model DetectiveHire {
+  id        String    @id @default(uuid()) @db.Uuid
+  hirerId   String    @db.Uuid
+  targetId  String    @db.Uuid
+  createdAt DateTime  @db.Timestamptz(3)
+  endsAt    DateTime  @db.Timestamptz(3)
+  /// Vooraf geloot. Pas tonen als dit tijdstip voorbij is. Leeg = niet gevonden.
+  foundAt   DateTime? @db.Timestamptz(3)
+  hirer     Player    @relation("hirer", fields: [hirerId], references: [id], onDelete: Cascade)
+  target    Player    @relation("followed", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([hirerId, createdAt(sort: Desc)])
+}
+
+model Bounty {
+  id        String    @id @default(uuid()) @db.Uuid
+  placerId  String    @db.Uuid
+  targetId  String    @db.Uuid
+  amount    BigInt
+  anonymous Boolean
+  createdAt DateTime  @db.Timestamptz(3)
+  closedAt  DateTime? @db.Timestamptz(3)
+  placer    Player    @relation("placer", fields: [placerId], references: [id])
+  target    Player    @relation("bountyTarget", fields: [targetId], references: [id])
+  reveals   BountyReveal[]
+
+  @@index([targetId, closedAt])
+}
+
+model BountyReveal {
+  bountyId String @db.Uuid
+  playerId String @db.Uuid
+  bounty   Bounty @relation(fields: [bountyId], references: [id], onDelete: Cascade)
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([bountyId, playerId])
+}
+
+model BulletFactory {
+  country String @id
+  stock   Int    @default(0)
+}
+
+model PoliceRound {
+  roundAt DateTime @db.Timestamptz(3)
+  country String
+  killed  Int      @default(0)
+
+  @@id([roundAt, country])
 }
 
 /// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.

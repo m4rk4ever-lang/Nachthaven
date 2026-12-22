@@ -1,4 +1,4 @@
-import { JOBS, RANKS, REFERRAL, SECURITY, SMUGGLE } from "@/config/balance";
+import { COUNTRIES, FACTORY, JOBS, RANKS, REFERRAL, SECURITY, SMUGGLE } from "@/config/balance";
 import { dueRounds } from "@/game/rounds";
 import { lockPlayers } from "./action";
 import type { Ctx } from "./context";
@@ -57,6 +57,15 @@ async function economySnapshot(tx: Tx, roundAt: Date) {
   await tx.economySnapshot.create({ data: { roundAt, moneySupply, created, destroyed } });
 }
 
+/** Elk land krijgt per ronde nieuwe kogels, tot het magazijn vol is. */
+async function bulletFactory(tx: Tx) {
+  for (const country of [...COUNTRIES].sort()) {
+    await tx.$executeRaw`
+      INSERT INTO "BulletFactory" ("country", "stock") VALUES (${country}, ${FACTORY.perRound})
+      ON CONFLICT ("country") DO UPDATE SET "stock" = LEAST(${FACTORY.maxStock}, "BulletFactory"."stock" + ${FACTORY.perRound})`;
+  }
+}
+
 /** Bewaart niets langer dan nodig. */
 async function cleanup(tx: Tx, roundAt: Date) {
   const dayAgo = new Date(roundAt.getTime() - 24 * 3_600_000);
@@ -64,6 +73,7 @@ async function cleanup(tx: Tx, roundAt: Date) {
   await tx.session.deleteMany({ where: { expiresAt: { lte: roundAt } } });
   await tx.emailToken.deleteMany({ where: { expiresAt: { lte: roundAt } } });
   await tx.actionRequest.deleteMany({ where: { createdAt: { lt: keysBefore } } });
+  await tx.policeRound.deleteMany({ where: { roundAt: { lt: dayAgo } } });
   await tx.smugglePrice.deleteMany({ where: { hourAt: { lt: new Date(roundAt.getTime() - SMUGGLE.keepPriceHours * 3_600_000) } } });
   await tx.rateLimit.deleteMany({ where: { windowStart: { lt: dayAgo } } });
 }
@@ -71,6 +81,7 @@ async function cleanup(tx: Tx, roundAt: Date) {
 const ALL: Job[] = [
   { name: "referralRewards", run: referralRewards },
   { name: "economySnapshot", run: economySnapshot },
+  { name: "bulletFactory", run: bulletFactory },
   { name: "cleanup", run: cleanup },
 ];
 

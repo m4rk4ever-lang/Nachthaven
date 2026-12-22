@@ -137,15 +137,15 @@ test("weigert bezoekers zonder sessie en acties vanaf een andere site", async ({
 
 test("fase 2: gereedschap kopen, auto stelen, reizen en smokkelen", async ({ page }) => {
   await register(page, unique("twee"));
-  await page.goto("/winkel");
-  await page.getByRole("button", { name: "Kopen: Schroevendraaier" }).click();
-  await expect(page.getByRole("status")).toContainText("Schroevendraaier gekocht");
   await page.goto("/reizen");
   await page.getByRole("button", { name: "Spanje" }).click();
   await expect(page.getByRole("status")).toContainText("Je bent nu in Spanje");
   await page.goto("/smokkelen");
   await page.getByRole("button", { name: "Kopen" }).first().click();
-  await expect(page.getByRole("status")).toContainText(/Bier gekocht|niet genoeg contant/);
+  await expect(page.getByRole("status").first()).toContainText("Bier gekocht");
+  await page.goto("/winkel");
+  await page.getByRole("button", { name: "Kopen: Schroevendraaier" }).click();
+  await expect(page.getByRole("status")).toContainText("Schroevendraaier gekocht");
   await page.goto("/pimpen");
   await page.getByRole("button", { name: "Pimpen", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("ook voor jou");
@@ -153,4 +153,20 @@ test("fase 2: gereedschap kopen, auto stelen, reizen en smokkelen", async ({ pag
   await page.getByRole("button", { name: "Auto stelen" }).click();
   await expect(page.getByRole("status")).toContainText(/Gelukt|Mislukt|alarm/);
   expect((await page.goto("/owner"))!.status()).toBe(404);
+});
+
+test("fase 3: wapen kopen, powerlijst en veiligheid", async ({ page, browser }) => {
+  const other = await browser.newPage();
+  await register(other, unique("doel"));
+  await other.close();
+  await register(page, unique("drie"));
+  await page.goto("/winkel");
+  await page.getByRole("button", { name: "Kopen: Boksbeugel" }).click();
+  await expect(page.getByRole("status")).toContainText("Je power stijgt met 5");
+  await page.goto("/powerlijst");
+  await expect(page.getByText("Nieuwkomer").first()).toBeVisible();
+  for (const path of ["/moord", "/premies", "/politie", "/kogels", "/veiligheid"]) {
+    expect((await page.goto(path))!.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
 });

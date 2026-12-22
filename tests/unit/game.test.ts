@@ -82,7 +82,9 @@ describe("weergave", () => {
 });
 
 it("gebruikt de wachttijden uit de opdracht", () => {
-  expect(Object.values(COOLDOWNS).map((c) => c.seconds)).toEqual([90, 300, 300, 300, 1800, 7200, 10800, 43200, 4500, 86400]);
+  const { crime, stealCar, kidnap, pimp, shoot, heroicDungeon, highwayRobbery, organizedCrime, landownerRobbery, travel } = COOLDOWNS;
+  const listed = [crime, stealCar, kidnap, pimp, shoot, heroicDungeon, highwayRobbery, organizedCrime, landownerRobbery, travel];
+  expect(listed.map((c) => c.seconds)).toEqual([90, 300, 300, 300, 1800, 7200, 10800, 43200, 86400, 4500]);
 });
 
 describe("rondes", () => {

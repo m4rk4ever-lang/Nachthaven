@@ -5,6 +5,9 @@ import { GameError } from "./errors";
 export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL",
   "BRON_GIJZELING", "BRON_AUTOHANDEL", "BRON_SMOKKEL", "BRON_PIMPEN",
   "PUT_WINKEL", "PUT_AUTOHANDEL", "PUT_BORG", "PUT_SMOKKEL", "PUT_RAMEN",
+  "PUT_ZIEKENHUIS", "PUT_WONING", "PUT_KOGELS", "PUT_BESCHERMING", "PUT_DETECTIVE", "PUT_DOOD", "BRON_POLITIE",
+  // Premies staan hier in bewaring tot ze worden uitbetaald of afgekocht.
+  "KLUIS_PREMIE", "PUT_PREMIE",
   "BRON_OWNER", "PUT_OWNER",
 ] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];

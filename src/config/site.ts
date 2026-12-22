@@ -3,7 +3,7 @@ export const SITE = {
   name: "Nachthaven",
   tagline: "Een tekstspel over geld, macht en geduld.",
   /** Tot en met deze fase is alles speelbaar. */
-  phase: 2,
+  phase: 3,
   timeZone: "Europe/Amsterdam",
   minimumAge: 18,
 } as const;

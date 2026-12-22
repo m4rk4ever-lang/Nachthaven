@@ -27,6 +27,21 @@ const REASONS: Record<string, string> = {
   SMOKKEL_VERKOOP: "Smokkel, verkoop",
   PIMPEN: "Pimpen",
   OWNER: "Owner mode",
+  ATTACK: "Attack",
+  MOORD: "Moord",
+  DETECTIVE: "Detective",
+  SCHIETBAAN: "Schietbaan",
+  KOGELS: "Kogelfabriek",
+  POLITIE: "Politie",
+  ZIEKENHUIS: "Ziekenhuis",
+  BESCHERMING: "Bescherming",
+  ONDERDUIKEN: "Onderduiken",
+  WONING: "Woning",
+  LIJFWACHT: "Lijfwacht",
+  PREMIE: "Premie gekregen",
+  PREMIE_GEPLAATST: "Premie geplaatst",
+  PREMIE_AFGEKOCHT: "Premie afgekocht",
+  PREMIE_ACHTERHAALD: "Plaatser achterhaald",
 };
 
 export default async function Bank() {
@@ -44,7 +59,7 @@ export default async function Bank() {
   return (
     <>
       <PageTitle scene="bank" title="Bank">
-        {o.jail ? "Je zit in de gevangenis. De bank is dicht tot je vrij bent." : "Geld op de bank is veilig. Contant geld kun je straks kwijtraken aan aanvallers."}
+        {o.jail ? "Je zit in de gevangenis. De bank is dicht tot je vrij bent." : "Bij een Attack verlies je alleen contant geld. Ga je dood, dan ben je ook je bankgeld kwijt."}
       </PageTitle>
       <div className="grid gap-5">
         <div className="grid items-start gap-5 lg:grid-cols-2">

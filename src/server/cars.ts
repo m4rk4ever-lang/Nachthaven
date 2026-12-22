@@ -1,6 +1,7 @@
-import { CAR_THEFT, PLANES, TOOLS } from "@/config/balance";
+import { CAR_THEFT, DEFENSES, PLANES, TOOLS, WEAPONS } from "@/config/balance";
 import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
-import { formatDuration, formatMoney } from "@/game/format";
+import { weaponPower, weaponPrice } from "@/game/combat";
+import { formatDuration, formatMoney, formatNumber } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
 import { runPlayerAction, type ActionResult } from "./action";
 import type { Ctx } from "./context";
@@ -14,17 +15,23 @@ type Input = { playerId: string; key: string };
 
 export async function buyItem(ctx: Ctx, { playerId, key, itemId }: Input & { itemId: string }): Promise<ActionResult> {
   const plane = PLANES.find((p) => p.id === itemId);
-  const item = plane ?? TOOLS.find((t) => t.id === itemId);
+  const weapon = WEAPONS.find((w) => w.id === itemId);
+  const gear = weapon ?? DEFENSES.find((d) => d.id === itemId);
+  const item = plane ?? gear ?? TOOLS.find((t) => t.id === itemId);
   if (!item) throw new GameError("Dit is niet te koop.");
-  return runPlayerAction(ctx, { playerId, key, action: "buyItem" }, async (tx, _p, now) => {
+  return runPlayerAction(ctx, { playerId, key, action: "buyItem" }, async (tx, player, now) => {
     await assertFree(tx, playerId, now);
     if (plane && (await ownedItems(tx, playerId))(itemId) > 0) throw new GameError("Dit vliegtuig heb je al.");
+    const price = weapon ? weaponPrice(item.price, player.type) : item.price;
     await post(tx, now, "AANKOOP", [
-      { account: { playerId, kind: "CASH" }, amount: -item.price },
-      { account: { system: "PUT_WINKEL" }, amount: item.price },
+      { account: { playerId, kind: "CASH" }, amount: -price },
+      { account: { system: "PUT_WINKEL" }, amount: price },
     ], item.name);
     await changeItem(tx, playerId, itemId, 1);
-    return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(item.price)}.` };
+    if (!gear) return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(price)}.` };
+    const power = weapon ? weaponPower(gear.power, player.type) : gear.power;
+    await tx.player.update({ where: { id: playerId }, data: { power: { increment: power } } });
+    return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(price)}. Je power stijgt met ${formatNumber(power)}.` };
   });
 }
 

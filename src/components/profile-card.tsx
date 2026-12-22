@@ -9,11 +9,13 @@ export function ProfileCard({ player }: { player: Player }) {
     ["Rang", rankProgress(player.rankPoints).name],
     ["Type", PLAYER_TYPES[player.type].name + (player.isBot ? " (computerspeler)" : "")],
     ["Power", formatNumber(player.power)],
+    ["Moordpunten", formatNumber(player.murderPoints)],
+    ["Keer gestorven", formatNumber(player.deaths)],
     ["Speelt sinds", formatDate(player.createdAt)],
   ];
   return (
     <Panel>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {facts.map(([label, value]) => (
           <div key={label}>
             <dt className="text-sm text-mist">{label}</dt>

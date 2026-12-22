@@ -23,7 +23,7 @@ export function testCtx(outcome: "win" | "lose" | "caught" = "win") {
 
 export async function clearDatabase() {
   await db.$executeRawUnsafe(`TRUNCATE "User", "Player", "Account", "LedgerTransaction", "LedgerEntry",
-    "JobRun", "SmugglePrice", "EconomySnapshot", "RateLimit", "AuditLog" RESTART IDENTITY CASCADE`);
+    "JobRun", "BulletFactory", "PoliceRound", "SmugglePrice", "EconomySnapshot", "RateLimit", "AuditLog" RESTART IDENTITY CASCADE`);
   clearSystemAccountCache();
 }
 

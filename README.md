@@ -2,7 +2,7 @@
 
 Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, PostgreSQL, Prisma, Tailwind.
 
-**Stand: fase 2.** Account, rangen, grootboek, misdaad en bank. Plus auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen.
+**Stand: fase 3.** Account, rangen, grootboek, misdaad en bank. Auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen. Winkel, Attack, detective, moord, premies, politie, ziekenhuis en veiligheid.
 
 ## Zonder installatie spelen (solo)
 
@@ -79,7 +79,7 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 
 ## Bots
 
-De worker laat 40 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. `Player.isBot` houdt hun data apart, bijvoorbeeld:
+De worker laat 40 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, wapens kopen, aanvallen, politie schieten, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. Bots kunnen echte spelers aanvallen, maar vermoorden alleen elkaar. `Player.isBot` houdt hun data apart, bijvoorbeeld:
 
 ```sql
 SELECT p."isBot", c."crimeId", COUNT(*), AVG(c."success"::int) AS gelukt, SUM(c."reward") AS buit

@@ -8,7 +8,7 @@ import { db, type Tx } from "./db";
 import { GameError } from "./errors";
 import { changeItem, ownedItems } from "./items";
 import { post, type Posting } from "./ledger";
-import { assertFree, useCooldown } from "./timers";
+import { assertFree, assertNotHidden, useCooldown } from "./timers";
 
 type Input = { playerId: string; key: string };
 const HOUR = 3_600_000;
@@ -18,6 +18,7 @@ export async function travel(ctx: Ctx, { playerId, key, country }: Input & { cou
   if (!(COUNTRIES as readonly string[]).includes(country)) throw new GameError("Kies een land.");
   return runPlayerAction(ctx, { playerId, key, action: "travel" }, async (tx, player, now) => {
     await assertFree(tx, playerId, now);
+    assertNotHidden(player, now);
     if (player.country === country) throw new GameError(`Je bent al in ${country}.`);
     const seconds = travelSeconds(await ownedItems(tx, playerId));
     await useCooldown(tx, playerId, "travel", now, seconds);

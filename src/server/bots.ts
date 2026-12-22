@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { hash } from "@node-rs/argon2";
-import { BOTS, COUNTRIES, CRIMES, GOODS, KIDNAPS, TOOLS } from "@/config/balance";
+import { BOTS, COUNTRIES, CRIMES, DEFENSES, GOODS, KIDNAPS, TOOLS, WEAPONS } from "@/config/balance";
+import { bulletsNeeded } from "@/game/combat";
 import { roomFor } from "@/game/trade";
 import { createPlayer } from "./account";
 import { moveBetweenOwnAccounts, transferToPlayer } from "./bank";
+import { placeBounty } from "./bounty";
+import { attack, buyBullets, murder, practice, shootPolice } from "./combat";
 import type { Ctx } from "./context";
 import { commitCrime } from "./crime";
 import { db } from "./db";
@@ -12,6 +15,7 @@ import { buyItem, handleCar, stealCar } from "./cars";
 import { ownedItems } from "./items";
 import { helpPrisoner } from "./jail";
 import { collectPimpIncome, currentPrices, pimp, smuggle, travel } from "./trade";
+import { heal } from "./safety";
 import { newToken } from "./tokens";
 
 const TYPES = ["POLICE", "DEALER", "SCIENTIST"] as const;
@@ -65,6 +69,36 @@ const EXTRAS: Extra[] = [
   async (ctx, playerId) => {
     const stay = await db.jailStay.findFirst({ where: { until: { gt: ctx.now() }, playerId: { not: playerId } }, orderBy: { until: "desc" } });
     if (stay) await helpPrisoner(ctx, { playerId, targetId: stay.playerId, how: "breakout", key: key() });
+  },
+  async (ctx, playerId) => {
+    const cash = (await db.account.findFirstOrThrow({ where: { playerId, kind: "CASH" } })).balance;
+    const best = [...WEAPONS, ...DEFENSES].filter((w) => w.price * 2n <= cash).sort((a, b) => b.power - a.power)[0];
+    if (best) await buyItem(ctx, { playerId, itemId: best.id, key: key() });
+    await polite(() => buyBullets(ctx, { playerId, amount: String(20 + ctx.rng(80)), key: key() }));
+    await practice(ctx, { playerId, key: key() });
+  },
+  async (ctx, playerId) => {
+    const bot = await db.player.findUniqueOrThrow({ where: { id: playerId } });
+    if (bot.health < 60) await polite(() => heal(ctx, { playerId, key: key() }));
+    await shootPolice(ctx, { playerId, key: key() });
+  },
+  /** Kan ook een echte speler zijn, volgens dezelfde regels. */
+  async (ctx, playerId) => {
+    const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
+    const targets = await db.player.findMany({ where: { power: { lt: me.power } }, orderBy: { power: "desc" }, take: 20 });
+    const target = targets[ctx.rng(Math.max(1, targets.length))];
+    if (target) await attack(ctx, { playerId, targetName: target.name, key: key() });
+  },
+  /** Moord en premies alleen onder bots: echte spelers verliezen niets aan een computerspeler. */
+  async (ctx, playerId) => {
+    const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
+    const rivals = await db.player.findMany({ where: { isBot: true, country: me.country, id: { not: playerId } } });
+    const rival = rivals[ctx.rng(Math.max(1, rivals.length))];
+    if (!rival) return;
+    if (ctx.rng(4) === 0) await polite(() => placeBounty(ctx, { playerId, targetName: rival.name, amount: "10000", anonymous: ctx.rng(2) === 0, key: key() }));
+    if (me.bullets >= bulletsNeeded(rival, me.murderBp)) {
+      await murder(ctx, { playerId, targetName: rival.name, bullets: String(bulletsNeeded(rival, me.murderBp)), key: key() });
+    }
   },
   /** Verkoopt alles, reist en koopt daar waar geld en ruimte voor is. */
   async (ctx, playerId) => {

@@ -57,6 +57,18 @@ export async function useOwnerTool(
         for (const { id } of [...TOOLS, ...PLANES]) if (owned(id) === 0) await changeItem(tx, playerId, id, 1);
         return done("Je hebt al het gereedschap en alle vliegtuigen.");
       }
+      case "health":
+        await tx.player.update({ where: { id: playerId }, data: { health: 100 } });
+        return done("Je bent 100% gezond.");
+      case "bullets":
+        await tx.player.update({ where: { id: playerId }, data: { bullets: { increment: 10_000 } } });
+        return done("10.000 kogels erbij.");
+      case "power":
+        await tx.player.update({ where: { id: playerId }, data: { power: { increment: 5_000 } } });
+        return done("5.000 power erbij.");
+      case "vulnerable":
+        await tx.player.update({ where: { id: playerId }, data: { newcomerUntil: null, protectedUntil: null, hiddenUntil: null } });
+        return done("Al je bescherming is weg.");
       default:
         throw new GameError("Onbekend hulpmiddel.");
     }
