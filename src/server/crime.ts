@@ -1,0 +1,74 @@
+import { findCrime, rollCrime } from "@/game/crime";
+import { formatDuration, formatMoney } from "@/game/format";
+import { rankProgress } from "@/game/ranks";
+import { runPlayerAction, type ActionResult } from "./action";
+import type { Ctx } from "./context";
+import { GameError } from "./errors";
+import { post } from "./ledger";
+import { assertFree, useCooldown } from "./timers";
+
+export async function commitCrime(
+  ctx: Ctx,
+  input: { playerId: string; crimeId: string; key: string },
+): Promise<ActionResult> {
+  const { playerId, crimeId, key } = input;
+  const crime = findCrime(crimeId);
+  if (!crime) throw new GameError("Kies een misdaad.");
+
+  return runPlayerAction(ctx, { playerId, key, action: "crime" }, async (tx, player, now) => {
+    await assertFree(tx, playerId, now);
+    await useCooldown(tx, playerId, "crime", now);
+
+    const id = { playerId_crimeId: { playerId, crimeId } };
+    const stat = (await tx.crimeStat.findUnique({ where: id })) ?? { attempts: 0, successes: 0 };
+    const outcome = rollCrime(crime, stat, ctx.rng);
+    const won = outcome.success ? 1 : 0;
+
+    await tx.crimeStat.upsert({
+      where: id,
+      create: { playerId, crimeId, attempts: 1, successes: won },
+      update: { attempts: { increment: 1 }, successes: { increment: won } },
+    });
+    await tx.crimeAttempt.create({
+      data: {
+        playerId,
+        crimeId,
+        chanceBp: outcome.chanceBp,
+        success: outcome.success,
+        reward: outcome.reward,
+        rankPoints: outcome.rankPoints,
+        jailed: outcome.jailSeconds > 0,
+        createdAt: now,
+      },
+    });
+
+    if (outcome.success) {
+      await post(
+        tx,
+        now,
+        "MISDAAD",
+        [
+          { account: { system: "BRON_MISDAAD" }, amount: -outcome.reward },
+          { account: { playerId, kind: "CASH" }, amount: outcome.reward },
+        ],
+        crime.name,
+      );
+      const points = player.rankPoints + outcome.rankPoints;
+      await tx.player.update({ where: { id: playerId }, data: { rankPoints: points } });
+      const before = rankProgress(player.rankPoints);
+      const after = rankProgress(points);
+      const promoted = after.index > before.index ? ` Je bent nu ${after.name}.` : "";
+      return { tone: "goed", message: `Gelukt. Je pakt ${formatMoney(outcome.reward)} contant.${promoted}` };
+    }
+
+    if (outcome.jailSeconds > 0) {
+      const until = new Date(now.getTime() + outcome.jailSeconds * 1_000);
+      await tx.jailStay.create({ data: { playerId, reason: crime.name, startedAt: now, until } });
+      return {
+        tone: "slecht",
+        message: `Mislukt en gepakt. Je zit ${formatDuration(outcome.jailSeconds)} in de gevangenis.`,
+      };
+    }
+    return { tone: "neutraal", message: "Mislukt, maar je komt weg. Je kans is wel iets gegroeid." };
+  });
+}

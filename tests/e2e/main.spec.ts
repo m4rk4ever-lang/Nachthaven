@@ -1,0 +1,136 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+
+const PASSWORD = "goed-wachtwoord";
+const unique = (prefix: string) => `${prefix}${Date.now().toString(36)}`;
+const status = (page: Page) => page.getByLabel("Status", { exact: true });
+const mailLink = async (name: string, path: string) => {
+  let link = "";
+  await expect(async () => {
+    const mails = (await readFile(".mail/e2e/outbox.jsonl", "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    const mail = mails.findLast((m) => m.to === `${name}@example.test` && m.text.includes(path));
+    link = /http:\S+/.exec(mail.text)![0];
+  }).toPass({ timeout: 5_000 });
+  return link;
+};
+
+async function register(page: Page, name: string, query = "") {
+  await page.goto(`/registreren${query}`);
+  await page.getByLabel("Spelersnaam").fill(name);
+  await page.getByLabel("E-mailadres").fill(`${name}@example.test`);
+  await page.getByLabel("Wachtwoord").fill(PASSWORD);
+  await page.getByText("Drugsdealer").click();
+  await page.getByLabel("Ik ben 18 jaar of ouder.").check();
+  await page.getByRole("button", { name: "Account maken" }).click();
+  await expect(page).toHaveURL(/\/misdaad$/);
+}
+
+test("nieuwe speler pleegt binnen 2 minuten een misdaad", async ({ page }) => {
+  const started = Date.now();
+  await page.goto("/");
+  await page.getByRole("link", { name: "Account maken" }).click();
+  await register(page, unique("nieuw"));
+  await expect(status(page)).toContainText("$500");
+  await page.getByRole("button", { name: /Plegen: Portemonnee/ }).dblclick();
+  await expect(page.getByRole("status")).toContainText(/Gelukt|Mislukt/);
+  await expect(page.getByRole("button", { name: /Plegen: Portemonnee/ })).toBeDisabled();
+  expect(Date.now() - started).toBeLessThan(120_000);
+  await page.goto("/hoofdkwartier");
+  // Dubbelklik telt als één poging.
+  await expect(page.getByRole("row", { name: /Portemonnee/ })).toContainText(/[01]1$/);
+});
+
+test("bank, verificatie en overmaken", async ({ page, browser }) => {
+  const [sender, receiver] = [unique("van"), unique("naar")];
+  const other = await browser.newPage();
+  await register(other, receiver);
+  await register(page, sender);
+
+  await page.goto("/bank");
+  await page.getByLabel("Bedrag").fill("300");
+  await page.getByRole("button", { name: "Storten" }).click();
+  await expect(page.getByRole("status")).toHaveText("$300 gestort.");
+  await expect(page.getByLabel("Speler", { exact: true })).toHaveCount(0);
+
+  await page.goto(await mailLink(sender, "/verifieren"));
+  await page.getByRole("button", { name: "Bevestigen" }).click();
+  await expect(page.getByRole("status")).toContainText("bevestigd");
+
+  await page.goto("/bank");
+  await page.getByLabel("Speler", { exact: true }).fill(receiver);
+  await page.getByLabel("Bedrag").nth(1).fill("1.000");
+  await page.getByRole("button", { name: "Overmaken" }).click();
+  await expect(page.getByRole("status")).toHaveText("Er staat niet genoeg op je bank.");
+  await page.getByLabel("Speler", { exact: true }).fill(receiver);
+  await page.getByLabel("Bedrag").nth(1).fill("120");
+  await page.getByRole("button", { name: "Overmaken" }).click();
+  await expect(page.getByRole("status")).toContainText("$120 overgemaakt");
+  await other.goto("/bank");
+  await expect(status(other)).toContainText("$120");
+  await other.close();
+});
+
+test("wachtwoord herstellen en opnieuw inloggen", async ({ page, context }) => {
+  const name = unique("reset");
+  await register(page, name);
+  await context.clearCookies();
+  await page.goto("/wachtwoord-vergeten");
+  await page.getByLabel("E-mailadres").fill(`${name}@example.test`);
+  await page.getByRole("button", { name: "Link sturen" }).click();
+  await expect(page.getByRole("status")).toContainText("Als dit adres");
+  await page.goto(await mailLink(name, "/wachtwoord-herstellen"));
+  await page.getByLabel("Nieuw wachtwoord").fill("nieuw-wachtwoord");
+  await page.getByRole("button", { name: "Wachtwoord opslaan" }).click();
+  await page.getByLabel("E-mailadres").fill(`${name}@example.test`);
+  await page.getByLabel("Wachtwoord", { exact: true }).fill("nieuw-wachtwoord");
+  await page.getByRole("button", { name: "Inloggen" }).click();
+  await expect(page).toHaveURL(/\/hoofdkwartier$/);
+});
+
+test("vrienden en uitnodigen", async ({ page, browser }) => {
+  const [a, b] = [unique("an"), unique("bo")];
+  await register(page, a);
+  const other = await browser.newPage();
+  await register(other, b, `?via=${a}`);
+  await other.goto("/vrienden");
+  await other.getByLabel("Spelersnaam").fill(a);
+  await other.getByRole("button", { name: "Verzoek sturen" }).click();
+  await expect(other.getByRole("status")).toContainText("Verzoek verstuurd");
+  await page.goto("/vrienden");
+  await page.getByRole("button", { name: "Accepteren" }).click();
+  await expect(page.getByRole("heading", { name: "Je vrienden" })).toBeVisible();
+  await expect(page.getByRole("link", { name: b })).toBeVisible();
+  await page.goto("/uitnodigen");
+  await expect(page.getByRole("cell", { name: b })).toBeVisible();
+  await other.close();
+});
+
+test("weigert bezoekers zonder sessie en acties vanaf een andere site", async ({ page, request }) => {
+  await page.goto("/bank");
+  await expect(page).toHaveURL(/\/inloggen$/);
+
+  await register(page, unique("csrf"));
+  let captured: { url: string; headers: Record<string, string>; body: Buffer } | undefined;
+  await page.goto("/bank");
+  await page.route("**/bank", async (route) => {
+    const r = route.request();
+    if (r.method() !== "POST") return route.continue();
+    captured = { url: r.url(), headers: await r.allHeaders(), body: r.postDataBuffer()! };
+    await route.abort();
+  });
+  await page.getByLabel("Bedrag").fill("100");
+  await page.getByRole("button", { name: "Storten" }).click();
+  await expect.poll(() => captured).toBeTruthy();
+  const { "content-length": _, host: __, ...headers } = captured!.headers;
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const send = (origin: string) =>
+    request.post(captured!.url, { headers: { ...headers, cookie, origin }, data: captured!.body });
+  expect((await send("https://kwaad.example")).status()).toBe(500);
+  await page.unroute("**/bank");
+  await page.goto("/bank");
+  await expect(status(page)).toContainText("$500");
+  // Zelfde verzoek, juiste herkomst: dit lukt wel.
+  expect((await send(new URL(captured!.url).origin)).status()).toBe(200);
+  await page.goto("/bank");
+  await expect(status(page)).toContainText("$400");
+});

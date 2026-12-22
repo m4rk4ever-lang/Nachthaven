@@ -1,0 +1,9 @@
+node_modules/
+.next/
+src/generated/
+.env
+.mail/
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts

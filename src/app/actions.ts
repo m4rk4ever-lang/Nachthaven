@@ -1,0 +1,160 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import {
+  checkLogin,
+  register,
+  resetPassword,
+  sendReset,
+  sendVerification,
+  verifyEmail,
+} from "@/server/account";
+import type { ActionResult } from "@/server/action";
+import { moveBetweenOwnAccounts, transferToPlayer } from "@/server/bank";
+import { liveCtx } from "@/server/context";
+import { commitCrime } from "@/server/crime";
+import { limit } from "@/server/rate-limit";
+import { acceptFriend, removeFriend, requestFriend, updateBio } from "@/server/social";
+import { hashAddress } from "@/server/tokens";
+import { asPlayer, endSession, respond, startSession, visitorKey } from "@/server/web";
+
+export type FormState = ActionResult | null;
+
+const text = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+};
+const OK: ActionResult = { tone: "goed", message: "" };
+const refreshAll = () => revalidatePath("/", "layout");
+
+// --- Account ---------------------------------------------------------------
+
+export async function registerAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await respond(async () => {
+    await limit(liveCtx, "register", await visitorKey());
+    const { userId } = await register(liveCtx, {
+      name: text(form, "name"),
+      email: text(form, "email"),
+      password: text(form, "password"),
+      type: text(form, "type"),
+      adult: form.get("adult") === "on",
+      referrer: text(form, "referrer"),
+    });
+    await startSession(userId);
+    // Lukt mailen niet, dan is het account er toch. De speler kan een nieuwe link vragen.
+    await sendVerification(liveCtx, userId).catch(console.error);
+    return OK;
+  });
+  if (result.tone !== "goed") return result;
+  redirect("/misdaad");
+}
+
+export async function loginAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await respond(async () => {
+    const email = text(form, "email");
+    await limit(liveCtx, "loginPerAddress", await visitorKey());
+    await limit(liveCtx, "loginPerEmail", hashAddress(email.trim().toLowerCase()));
+    await startSession(await checkLogin(email, text(form, "password")));
+    return OK;
+  });
+  if (result.tone !== "goed") return result;
+  redirect("/hoofdkwartier");
+}
+
+export async function logoutAction() {
+  await endSession();
+  redirect("/");
+}
+
+export async function forgotAction(_: FormState, form: FormData): Promise<FormState> {
+  return respond(async () => {
+    const email = text(form, "email");
+    await limit(liveCtx, "resetPerAddress", await visitorKey());
+    await limit(liveCtx, "resetPerEmail", hashAddress(email.trim().toLowerCase()));
+    // Niet wachten en niets verraden: het antwoord is altijd gelijk.
+    void sendReset(liveCtx, email).catch(console.error);
+    return { tone: "goed", message: "Als dit adres bij ons bekend is, krijg je een e-mail met een link." };
+  });
+}
+
+export async function resetAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await respond(async () => {
+    await limit(liveCtx, "resetPerAddress", await visitorKey());
+    await resetPassword(liveCtx, text(form, "token"), text(form, "password"));
+    return OK;
+  });
+  if (result.tone !== "goed") return result;
+  redirect("/inloggen?hersteld=1");
+}
+
+export async function verifyAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await respond(async () => {
+    await verifyEmail(liveCtx, text(form, "token"));
+    return { tone: "goed", message: "Je e-mailadres is bevestigd. Je kunt nu geld overmaken." };
+  });
+  refreshAll();
+  return result;
+}
+
+export async function resendVerificationAction(): Promise<FormState> {
+  return asPlayer(async ({ user }) => {
+    await limit(liveCtx, "verifyMail", user.id);
+    await sendVerification(liveCtx, user.id);
+    return { tone: "goed", message: "Nieuwe link verstuurd. Kijk ook bij ongewenste e-mail." };
+  });
+}
+
+// --- Spel ------------------------------------------------------------------
+
+export async function crimeAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player }) =>
+    commitCrime(liveCtx, { playerId: player.id, crimeId: text(form, "crimeId"), key: text(form, "key") }),
+  );
+  refreshAll();
+  return result;
+}
+
+export async function moveAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player }) =>
+    moveBetweenOwnAccounts(liveCtx, form.get("direction") === "withdraw" ? "withdraw" : "deposit", {
+      playerId: player.id,
+      amount: text(form, "amount"),
+      key: text(form, "key"),
+    }),
+  );
+  refreshAll();
+  return result;
+}
+
+export async function transferAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player }) =>
+    transferToPlayer(liveCtx, {
+      playerId: player.id,
+      recipient: text(form, "recipient"),
+      amount: text(form, "amount"),
+      key: text(form, "key"),
+    }),
+  );
+  refreshAll();
+  return result;
+}
+
+// --- Sociaal ---------------------------------------------------------------
+
+export async function friendAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player }) => {
+    const id = text(form, "id");
+    if (form.get("do") === "accept") return acceptFriend(player.id, id);
+    if (form.get("do") === "remove") return removeFriend(player.id, id);
+    return requestFriend(liveCtx, player.id, text(form, "name"));
+  });
+  refreshAll();
+  return result;
+}
+
+export async function bioAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player }) => updateBio(player.id, text(form, "bio")));
+  refreshAll();
+  return result;
+}

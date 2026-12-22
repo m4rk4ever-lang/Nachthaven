@@ -1,0 +1,79 @@
+# Nachthaven
+
+Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, PostgreSQL, Prisma, Tailwind.
+
+**Stand: fase 1.** Account, rangen, grootboek, wachttijden, misdaad en bank.
+
+## Starten met Docker
+
+```bash
+docker compose up --build
+```
+
+- Spel: http://localhost:3000
+- Mail (verificatie, wachtwoord herstellen): http://localhost:8025
+
+Proefspelers toevoegen:
+
+```bash
+docker compose run --rm -e ALLOW_SEED=true app npm run db:seed
+```
+
+Dat geeft `demo@example.test`, `demosoldier@example.test` en `demoadmin@example.test`, met wachtwoord `nachthaven-demo`. Gebruik dit nooit op een openbare server.
+
+## Ontwikkelen zonder Docker voor de app
+
+Nodig: Node 22 en Docker voor database en mail.
+
+```bash
+cp .env.example .env
+docker compose up -d db mailpit
+npm install
+npm run db:migrate
+npm run db:seed
+npm run dev        # in een tweede venster: npm run worker
+```
+
+## Testen
+
+Maak één keer de wegwerpdatabases aan. Tests en simulatie maken die leeg.
+
+```bash
+docker compose exec db createdb -U nachthaven nachthaven_test
+docker compose exec db createdb -U nachthaven nachthaven_sim
+```
+
+| Opdracht | Wat |
+|---|---|
+| `npm test` | Spelregels en integratie, ook gelijktijdige verzoeken op saldo's |
+| `npm run build && npm run test:e2e` | Hoofdflows in de browser. Eerste keer: `npx playwright install chromium` |
+| `npm run simulate` | 1.000 spelers, 30 dagen. Kleiner: `npm run simulate -- --players 100 --days 3` |
+| `npm run typecheck` | TypeScript strict |
+
+GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-build. De uitslag van de grote simulatie staat in [docs/simulatie-fase-1.md](docs/simulatie-fase-1.md).
+
+## Indeling
+
+| Map | Inhoud |
+|---|---|
+| `src/config/balance.ts` | **Alle** balanswaarden. `[START]` is een startwaarde om nog vast te stellen |
+| `src/config/site.ts` | Naam van het spel |
+| `src/game/` | Pure spelregels, zonder database |
+| `src/server/` | Grootboek, locking, accounts, periodieke taken |
+| `src/app/`, `src/components/` | Schermen |
+| `src/worker/` | Proces voor periodieke taken |
+| `src/simulation/` | Simulatie via dezelfde servercode |
+
+## Zo blijft geld kloppen
+
+1. Elke spelersactie loopt via `runPlayerAction`: één transactie, spelers gelockt op volgorde van id.
+2. Elk formulier heeft een unieke sleutel. Dezelfde sleutel wordt één keer uitgevoerd, ook bij dubbelklikken.
+3. Saldo's veranderen alleen in `post()` in `src/server/ledger.ts`. Elke boeking telt op tot nul.
+4. Nieuw geld komt van een `BRON_`-rekening. Zo is alle geldgroei te verklaren.
+5. De database dwingt het af: geen negatief saldo, geen scheve boeking, geen wijziging in het grootboek.
+
+## Vóór livegang
+
+- Stel een eigen `APP_SECRET` in, een `APP_URL` met `https://` en een echte mailserver.
+- Zet `TRUST_PROXY=true` alleen achter een eigen proxy die `X-Forwarded-For` invult. Zonder proxy telt de rate limit op inloggen en registreren voor alle bezoekers samen.
+- Account verwijderen en een privacyverklaring ontbreken nog. Beide zijn nodig voor de AVG.

@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* Kade bij nacht: petrolzwart water, natriumlicht als enige felle kleur. */
+@theme {
+  --color-water: #0a1315;
+  --color-kade: #101d20;
+  --color-staal: #182a2e;
+  --color-lijn: #274046;
+  --color-tekst: #e3eae6;
+  --color-mist: #9db1ae;
+  --color-lamp: #f5a53a;
+  --color-lamp-fel: #ffbd62;
+  --color-goed: #7fcf9c;
+  --color-slecht: #f0826d;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-water);
+}
+body {
+  color: var(--color-tekst);
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--color-lamp);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .kop {
+    font-stretch: 118%;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .paneel {
+    @apply rounded-md border border-lijn bg-kade;
+  }
+  .veld {
+    @apply w-full rounded border border-lijn bg-water px-3 py-2.5 text-base text-tekst placeholder:text-mist/70;
+  }
+  .knop {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded bg-lamp px-4 font-semibold text-water transition-colors hover:bg-lamp-fel disabled:cursor-not-allowed disabled:bg-staal disabled:text-mist;
+  }
+  .knop-stil {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded border border-lijn px-4 font-medium text-tekst transition-colors hover:border-mist disabled:cursor-not-allowed disabled:text-mist;
+  }
+  .link {
+    @apply text-lamp underline underline-offset-4 hover:text-lamp-fel;
+  }
+  .tabel {
+    @apply w-full text-left text-sm;
+  }
+  .tabel th {
+    @apply border-b border-lijn px-3 py-2 font-medium text-mist first:pl-4 last:pr-4;
+  }
+  .tabel td {
+    @apply border-b border-lijn/50 px-3 py-2.5 first:pl-4 last:pr-4;
+  }
+  .tabel tr:last-child td {
+    @apply border-b-0;
+  }
+}

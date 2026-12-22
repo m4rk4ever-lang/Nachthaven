@@ -1,0 +1,272 @@
+// Nachthaven, fase 1. Latere fasen voegen tabellen toe via nieuwe migraties.
+// De migratie bevat ook CHECKs en triggers die Prisma niet kent.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PLAYER
+  HELPDESK
+  MODERATOR
+  ADMIN
+}
+
+enum PlayerType {
+  POLICE
+  DEALER
+  SCIENTIST
+}
+
+enum AccountKind {
+  CASH
+  BANK
+  SYSTEM
+}
+
+enum EmailTokenKind {
+  VERIFY
+  RESET
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+}
+
+/// Inloggegevens. Bewust gescheiden van Player: dit zijn de persoonsgegevens.
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  /// Altijd in kleine letters.
+  email            String    @unique
+  passwordHash     String
+  emailVerifiedAt  DateTime? @db.Timestamptz(3)
+  adultConfirmedAt DateTime  @db.Timestamptz(3)
+  role             UserRole  @default(PLAYER)
+  createdAt        DateTime  @db.Timestamptz(3)
+
+  player      Player?
+  sessions    Session[]
+  emailTokens EmailToken[]
+  auditLogs   AuditLog[]
+}
+
+model Session {
+  /// SHA-256 van het token in de cookie.
+  tokenHash String   @id
+  userId    String   @db.Uuid
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailToken {
+  tokenHash String         @id
+  userId    String         @db.Uuid
+  kind      EmailTokenKind
+  expiresAt DateTime       @db.Timestamptz(3)
+  usedAt    DateTime?      @db.Timestamptz(3)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+}
+
+model Player {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @unique @db.Uuid
+  name       String
+  /// Naam in kleine letters, voor unieke namen en zoeken.
+  nameKey    String     @unique
+  type       PlayerType
+  bio        String     @default("")
+  rankPoints Int        @default(0)
+  health     Int        @default(100)
+  power      Int        @default(0)
+  bullets    Int        @default(0)
+  country    String
+  createdAt  DateTime   @db.Timestamptz(3)
+
+  user              User             @relation(fields: [userId], references: [id])
+  accounts          Account[]
+  cooldowns         Cooldown[]
+  crimeStats        CrimeStat[]
+  crimeAttempts     CrimeAttempt[]
+  jailStays         JailStay[]
+  actionRequests    ActionRequest[]
+  friendsRequested  Friendship[]     @relation("requester")
+  friendsReceived   Friendship[]     @relation("addressee")
+  referralsMade     Referral[]       @relation("referrer")
+  referredBy        Referral?        @relation("referred")
+
+  @@index([rankPoints(sort: Desc)])
+}
+
+/// Contant en bank per speler, plus systeemrekeningen (bronnen en putten).
+/// Het saldo van een systeemrekening wordt niet bijgehouden: dat volgt uit het grootboek.
+model Account {
+  id       String      @id @default(uuid()) @db.Uuid
+  playerId String?     @db.Uuid
+  kind     AccountKind
+  code     String?     @unique
+  balance  BigInt      @default(0)
+
+  player  Player?       @relation(fields: [playerId], references: [id])
+  entries LedgerEntry[]
+
+  @@unique([playerId, kind])
+}
+
+/// Alleen toevoegen. Een trigger blokkeert wijzigen en verwijderen.
+model LedgerTransaction {
+  id        BigInt   @id @default(autoincrement())
+  reason    String
+  memo      String   @default("")
+  createdAt DateTime @db.Timestamptz(3)
+
+  entries LedgerEntry[]
+
+  @@index([createdAt])
+}
+
+model LedgerEntry {
+  id            BigInt  @id @default(autoincrement())
+  transactionId BigInt
+  accountId     String  @db.Uuid
+  amount        BigInt
+  /// Leeg bij systeemrekeningen.
+  balanceAfter  BigInt?
+
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id])
+  account     Account           @relation(fields: [accountId], references: [id])
+
+  @@index([transactionId])
+  @@index([accountId, id(sort: Desc)])
+}
+
+/// Eén rij per uitgevoerde spelersactie. Dezelfde sleutel geeft hetzelfde resultaat terug.
+model ActionRequest {
+  playerId  String   @db.Uuid
+  key       String   @db.Uuid
+  action    String
+  result    Json
+  createdAt DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, key])
+  @@index([createdAt])
+}
+
+model Cooldown {
+  playerId String   @db.Uuid
+  action   String
+  readyAt  DateTime @db.Timestamptz(3)
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, action])
+}
+
+model CrimeStat {
+  playerId  String @db.Uuid
+  crimeId   String
+  attempts  Int    @default(0)
+  successes Int    @default(0)
+  player    Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, crimeId])
+}
+
+model CrimeAttempt {
+  id         BigInt   @id @default(autoincrement())
+  playerId   String   @db.Uuid
+  crimeId    String
+  /// Slagingskans in basispunten: 4000 is 40%.
+  chanceBp   Int
+  success    Boolean
+  reward     BigInt
+  rankPoints Int
+  jailed     Boolean
+  createdAt  DateTime @db.Timestamptz(3)
+  player     Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, id(sort: Desc)])
+}
+
+model JailStay {
+  id        BigInt   @id @default(autoincrement())
+  playerId  String   @db.Uuid
+  reason    String
+  startedAt DateTime @db.Timestamptz(3)
+  until     DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, until])
+  @@index([until])
+}
+
+model Friendship {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @db.Uuid
+  addresseeId String           @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @db.Timestamptz(3)
+  requester   Player           @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   Player           @relation("addressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId])
+  @@index([addresseeId])
+}
+
+model Referral {
+  referredId String    @id @db.Uuid
+  referrerId String    @db.Uuid
+  createdAt  DateTime  @db.Timestamptz(3)
+  rewardedAt DateTime? @db.Timestamptz(3)
+  referred   Player    @relation("referred", fields: [referredId], references: [id], onDelete: Cascade)
+  referrer   Player    @relation("referrer", fields: [referrerId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId])
+}
+
+/// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.
+model JobRun {
+  job     String
+  roundAt DateTime @db.Timestamptz(3)
+  ranAt   DateTime @db.Timestamptz(3)
+
+  @@id([job, roundAt])
+}
+
+/// Geldhoeveelheid per uur, opgebouwd uit het grootboek.
+model EconomySnapshot {
+  roundAt     DateTime @id @db.Timestamptz(3)
+  moneySupply BigInt
+  created     BigInt
+  destroyed   BigInt
+}
+
+model RateLimit {
+  key         String   @id
+  windowStart DateTime @db.Timestamptz(3)
+  count       Int
+
+  @@index([windowStart])
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?  @db.Uuid
+  action    String
+  target    String
+  details   Json
+  createdAt DateTime @db.Timestamptz(3)
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}

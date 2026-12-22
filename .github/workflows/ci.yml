@@ -1,0 +1,59 @@
+name: Controle
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: nachthaven
+          POSTGRES_PASSWORD: nachthaven
+          POSTGRES_DB: nachthaven
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U nachthaven" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://nachthaven:nachthaven@localhost:5432/nachthaven
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Testdatabases maken
+        run: |
+          psql "$DATABASE_URL" -c 'CREATE DATABASE nachthaven_test'
+          psql "$DATABASE_URL" -c 'CREATE DATABASE nachthaven_sim'
+      - name: Migraties toepassen
+        run: npm run db:migrate
+      - name: Migraties en schema.prisma zijn gelijk
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Korte simulatie
+        run: npm run simulate -- --players 100 --days 3
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose up --build --detach
+      - name: Seed en startpagina
+        run: |
+          docker compose run --rm -e ALLOW_SEED=true app npm run db:seed
+          curl --fail --silent --retry 20 --retry-delay 2 --retry-all-errors http://localhost:3000 | grep -q Nachthaven
+          sleep 5
+          docker compose logs worker | grep -q "ronde(s) uitgevoerd"
+      - if: failure()
+        run: docker compose logs

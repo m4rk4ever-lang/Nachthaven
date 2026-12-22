@@ -1,0 +1,49 @@
+# Alleen voor lokaal draaien. De standaardgeheimen hieronder zijn niet geschikt voor productie.
+x-app: &app
+  build: .
+  image: nachthaven
+  environment: &env
+    DATABASE_URL: postgresql://nachthaven:nachthaven@db:5432/nachthaven
+    APP_SECRET: ${APP_SECRET:-lokaal-geheim-niet-voor-productie-gebruiken}
+    APP_URL: ${APP_URL:-http://localhost:3000}
+    SMTP_URL: smtp://mailpit:1025
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: nachthaven
+      POSTGRES_PASSWORD: nachthaven
+      POSTGRES_DB: nachthaven
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nachthaven"]
+      interval: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+
+  migrate:
+    <<: *app
+    command: npm run db:migrate
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: npm run worker
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  db:
