@@ -49,7 +49,7 @@ export async function register(ctx: Ctx, input: unknown): Promise<{ userId: stri
 /** Los van `register`, zodat seed en simulatie niet per speler een wachtwoord hoeven te hashen. */
 export async function createPlayer(
   ctx: Ctx,
-  data: { name: string; email: string; passwordHash: string; type: "POLICE" | "DEALER" | "SCIENTIST"; referrer: string },
+  data: { name: string; email: string; passwordHash: string; type: "POLICE" | "DEALER" | "SCIENTIST"; referrer: string; isBot?: boolean },
 ): Promise<{ userId: string; playerId: string }> {
   await prepareSystemAccounts();
   const now = ctx.now();
@@ -64,6 +64,7 @@ export async function createPlayer(
           name: data.name,
           nameKey: data.name.toLowerCase(),
           type: data.type,
+          isBot: data.isBot ?? false,
           health: START.health,
           country: START.country,
           createdAt: now,

@@ -7,7 +7,7 @@ import { Panel } from "./ui";
 export function ProfileCard({ player }: { player: Player }) {
   const facts = [
     ["Rang", rankProgress(player.rankPoints).name],
-    ["Type", PLAYER_TYPES[player.type].name],
+    ["Type", PLAYER_TYPES[player.type].name + (player.isBot ? " (computerspeler)" : "")],
     ["Power", formatNumber(player.power)],
     ["Speelt sinds", formatDate(player.createdAt)],
   ];

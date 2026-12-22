@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Countdown } from "@/components/countdown";
 import { PageTitle, Panel } from "@/components/ui";
 import { COOLDOWNS, CRIMES, PLAYER_TYPES, RANKS, type CooldownAction } from "@/config/balance";
-import { formatDuration, formatNumber } from "@/game/format";
+import { formatDateTime, formatDuration, formatNumber } from "@/game/format";
 import { db } from "@/server/db";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
@@ -12,7 +12,11 @@ export const metadata: Metadata = { title: "Hoofdkwartier" };
 
 export default async function Headquarters() {
   const { player } = await requireSession();
-  const [o, stats] = await Promise.all([getOverview(player.id), db.crimeStat.findMany({ where: { playerId: player.id } })]);
+  const [o, stats, recent] = await Promise.all([
+    getOverview(player.id),
+    db.crimeStat.findMany({ where: { playerId: player.id } }),
+    db.crimeAttempt.findMany({ orderBy: { id: "desc" }, take: 8, include: { player: { select: { name: true } } } }),
+  ]);
   const rank = RANKS[o.rank.index]!;
   return (
     <>
@@ -87,6 +91,26 @@ export default async function Headquarters() {
             </table>
           </Panel>
         </div>
+        <Panel title="Op straat" flush>
+          <table className="tabel">
+            <tbody>
+              {recent.map((r) => (
+                <tr key={String(r.id)}>
+                  <td className="whitespace-nowrap text-mist">{formatDateTime(r.createdAt).slice(-5)}</td>
+                  <td className="w-full">
+                    <Link href={`/speler/${r.player.name}`} className="link">
+                      {r.player.name}
+                    </Link>
+                    <span className="text-mist"> · {CRIMES.find((c) => c.id === r.crimeId)?.name ?? r.crimeId}</span>
+                  </td>
+                  <td className={`text-right ${r.success ? "text-goed" : r.jailed ? "text-slecht" : "text-mist"}`}>
+                    {r.success ? "Gelukt" : r.jailed ? "Gepakt" : "Mislukt"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
       </div>
     </>
   );

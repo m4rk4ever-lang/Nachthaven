@@ -72,6 +72,15 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 4. Nieuw geld komt van een `BRON_`-rekening. Zo is alle geldgroei te verklaren.
 5. De database dwingt het af: geen negatief saldo, geen scheve boeking, geen wijziging in het grootboek.
 
+## Bots
+
+De worker laat 40 computerspelers meespelen: misdaden plegen, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. `Player.isBot` houdt hun data apart, bijvoorbeeld:
+
+```sql
+SELECT p."isBot", c."crimeId", COUNT(*), AVG(c."success"::int) AS gelukt, SUM(c."reward") AS buit
+FROM "CrimeAttempt" c JOIN "Player" p ON p."id" = c."playerId" GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
 ## Vóór livegang
 
 - Stel een eigen `APP_SECRET` in, een `APP_URL` met `https://` en een echte mailserver.

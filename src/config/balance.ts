@@ -137,6 +137,22 @@ export const RATE_LIMITS = {
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 
+/** Computerspelers. Ze spelen via dezelfde regels als echte spelers. */
+export const BOTS = {
+  /** Elke ronde van de worker (15 s) doet een bot met kans 1 op `oneIn` iets. */
+  oneIn: 40, // [START] gemiddeld elke 10 minuten
+  depositOneIn: 4, // [START]
+  transferOneIn: 25, // [START]
+  /** Een naam erbij is een bot erbij. */
+  names: [
+    "Rooie_Sjaak", "Tante_Bep", "KadeKees", "Lange_Leo", "Nachtuil", "DeSlager", "Mickey_M", "Zwarte_Riet",
+    "Knakenboer", "Dokter_D", "Stille_Willem", "Fikkie", "La_Rubia", "Bolle_Jan", "Pietje_Precies", "Havenrat",
+    "Koude_Kees", "Madame_Zee", "Gouden_Ko", "Spijker", "Oom_Toon", "Viktor_K", "Scheepje", "DeNotaris",
+    "Luie_Lou", "Mira_Mes", "Kleine_Cor", "Jimmy_Zes", "RattenRob", "Bella_B", "Schele_Hans", "Tik_Tak",
+    "DeBoekhouder", "Natte_Nico", "Sigaren_Sam", "Dolle_Dirk", "Rosa_Rook", "Mank_Mo", "BlauweBram", "Zus_Zwart",
+  ],
+} as const;
+
 /** Periodieke taken, in seconden. */
 export const JOBS = {
   referralRewards: 5 * MINUTE,
