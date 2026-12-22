@@ -4,15 +4,20 @@
  */
 import { SCENES, carArt, itemArt, type Scene } from "@/art";
 import {
-  ATTACK, BOTS, BOUNTY, CAR_THEFT, CARS, COOLDOWNS, COUNTRIES, CRIME, CRIMES, DEFENSES, DETECTIVE, FACTORY, GOODS, GUARDS, HOMES, JAIL, KIDNAPS, MURDER, PIMP, PLANES,
-  PLAYER_TYPES, POLICE, PROTECTION, RANGE, RANKS, SHOP, SMUGGLE, START, TOOLS, WEAPONS, type CooldownAction,
+  ATTACK, BOTS, BOUNTY, BP, BUILDINGS, CAR_THEFT, CARS, COOLDOWNS, COUNTRIES, CRIME, CRIMES, DEFENSES, DETECTIVE, FACTORY, FAMILY, FAMILY_RIGHTS, FAMILY_ROLE_NAMES, FAMILY_ROLES, FAMILY_WAR, GOODS, GUARDS, HOMES, JAIL, KIDNAPS, MURDER, PIMP, PLANES,
+  PLAYER_TYPES, POLICE, PROTECTION, RANGE, RANKS, SHOP, SMUGGLE, START, TOOLS, WEAPONS, type BuildingId, type CooldownAction, type FamilyRight, type FamilyRoleId,
 } from "@/config/balance";
+import { MENU } from "@/config/menu";
 import { SITE } from "@/config/site";
+import { nextSteps, passiveIncome } from "@/game/advice";
 import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
 import {
   attackChanceBp, bountyCost, bulletsNeeded, divideEstate, healPrice, homeOf, lootOf, murderPointsFor, policeChanceBp, protectionSeconds, rankAllowsMurder, weaponPower, weaponPrice, woundedHealth,
 } from "@/game/combat";
 import { crimeChanceBp, crimesOf, rollCrime, type CrimeKind } from "@/game/crime";
+import {
+  bulletsForCar, crusherCapacity, describeDamage, energyPerHour, incomePerHour, maxMembers, may, outranks, splitFamilyMoney, wagePerMember, warDamage,
+} from "@/game/family";
 import { formatChance, formatDateTime, formatDuration, formatMoney, formatNumber } from "@/game/format";
 import { breakoutChanceBp, breakoutExperience, breakoutRank, buyoutPrice } from "@/game/jail";
 import { parseAmount } from "@/game/money";
@@ -32,6 +37,11 @@ interface P {
 }
 interface Bounty { id: number; placer: string; target: string; amount: bigint; anonymous: boolean; known: boolean }
 interface Detective { target: string; ends: number; found: number }
+interface Family {
+  name: string; bot: boolean; since: number; newUntil: number; bank: bigint; energy: number; wage: bigint; lastHour: string; crusherHour: number; crusherUsed: number;
+  houses: number; walls: number; shares: number; labs: number; coffeeshops: number; crusher: number;
+  members: { name: string; role: FamilyRoleId }[]; waiting: string[];
+}
 interface State {
   v: 1;
   players: P[]; // [0] ben jij
@@ -46,6 +56,9 @@ interface State {
   police: { round: number; killed: Record<string, number> };
   bounties: Bounty[];
   detectives: Detective[];
+  families: Family[];
+  familyHour: number;
+  war: { at: number; text: string; fallen: boolean }[];
   fights: { at: number; text: string; mine: boolean }[];
   owner: { on: boolean; noWait: boolean; always: boolean; used: boolean };
   tick: number;
@@ -71,6 +84,9 @@ const unpack = (text: string): State => {
   s.bounties ??= [];
   s.detectives ??= [];
   s.fights ??= [];
+  s.families ??= [];
+  s.familyHour ??= Math.floor(Date.now() / 3_600_000);
+  s.war ??= [];
   for (const p of s.players) {
     if (p.health === undefined) Object.assign(p, fighter(p.bot ? 0 : Date.now() + PROTECTION.newcomerHours * 3_600_000));
     p.cd ??= p.ready ? { crime: p.ready } : {};
@@ -81,6 +97,7 @@ const unpack = (text: string): State => {
     p.breakout ??= { bp: 0, at: 0 };
     p.smuggleHour ??= 0;
   }
+  addBots(s, Date.now());
   return s;
 };
 
@@ -334,8 +351,9 @@ function pimp(s: State, p: P, at: number): Result {
   const room = pimpLimit(p.points) - p.pimp.street - p.pimp.windows;
   if (stop || room <= 0) return stop ?? no("Je zit aan het maximum voor je rang.");
   const net = settle(s, p, at);
-  const stat = statOf(p, "pimpen");
-  const found = Math.min(room, between(rng, 1, pimpPerAction(stat.attempts++)));
+  statOf(p, "pimpen").attempts++;
+  const perAction = pimpPerAction(p.points);
+  const found = Math.min(room, between(rng, perAction.min, perAction.max));
   wait(s, p, at, "pimp");
   p.pimp.street += found;
   return ["goed", `${found} ${found === 1 ? "persoon werkt" : "personen werken"} nu ook voor jou.${paid(net)}${rise(p, PIMP.rankPoints)}`];
@@ -568,9 +586,174 @@ function safety(s: State, p: P, at: number, action: string, id: string): Result 
   }
 }
 
+// --- Families --------------------------------------------------------------
+
+const newFamily = (name: string, bot: boolean, at: number): Family => ({
+  name, bot, since: at, newUntil: at + FAMILY.newHours * HOUR, bank: 0n, wage: 0n, lastHour: "", crusherHour: 0, crusherUsed: 0, labs: 0, coffeeshops: 0, crusher: 0, ...FAMILY.start, members: [], waiting: [],
+});
+const familyOf = (s: State, name: string) => s.families.find((f) => f.members.some((m) => m.name === name));
+const roleOf = (f: Family, name: string) => f.members.find((m) => m.name === name)!.role;
+const familyByName = (s: State, name: string) => s.families.find((f) => f.name.toLowerCase() === name.trim().toLowerCase());
+/** Je familie, als je rol dit recht heeft. */
+function withRight(s: State, p: P, right?: FamilyRight): Family | Result {
+  const f = familyOf(s, p.name);
+  if (!f) return no("Je zit niet in een familie.");
+  return right && !may(roleOf(f, p.name), right) ? no("Je rol in de familie heeft dit recht niet.") : f;
+}
+const isResult = (x: Family | Result): x is Result => Array.isArray(x);
+
+function foundFamily(s: State, p: P, at: number, raw: string): Result {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (name.length < FAMILY.nameMin || name.length > FAMILY.nameMax || !/^[A-Za-zÀ-ÿ0-9 '_-]+$/.test(name)) return no(`Kies een naam van ${FAMILY.nameMin} tot ${FAMILY.nameMax} letters of cijfers.`);
+  if (familyOf(s, p.name)) return no("Je zit al in een familie.");
+  if (familyByName(s, name) || (BOTS.families as readonly string[]).includes(name)) return no("Deze familienaam is al bezet.");
+  if (rankProgress(p.points).index < FAMILY.minRankIndex) return no(`Je moet minimaal ${RANKS[FAMILY.minRankIndex]!.name} zijn.`);
+  const stop = pay(s, p, at, `Familie ${name} opgericht`, FAMILY.price);
+  if (stop) return stop;
+  s.families.unshift({ ...newFamily(name, false, at), members: [{ name: p.name, role: "OWNER" }] });
+  return ["goed", `${name} is opgericht. Jij bent de owner. Spelers melden zich vanzelf aan.`];
+}
+function join(f: Family, name: string): Result {
+  f.waiting = f.waiting.filter((n) => n !== name);
+  if (f.members.length >= maxMembers(f.houses)) return no("Alle huizen zijn vol. Bouw eerst een huis.");
+  f.members.push({ name, role: "MEMBER" });
+  return ["goed", `${name} hoort nu bij de familie.`];
+}
+function deposit(s: State, p: P, at: number, amount: bigint | null): Result {
+  const f = withRight(s, p);
+  const stop = blocked(s, p, at);
+  if (isResult(f) || stop) return isResult(f) ? f : stop!;
+  if (!amount) return no("Vul een heel bedrag in, hoger dan nul.");
+  if (p.bank < amount) return no("Er staat niet genoeg op je bank.");
+  book(s, p, at, "Naar familiebank", true, -amount);
+  f.bank += amount;
+  return ["goed", `${formatMoney(amount)} op de familiebank gezet.`];
+}
+function toMember(s: State, p: P, at: number, what: string, amount: bigint) {
+  const { cash: c, bank } = splitFamilyMoney(amount, p.type);
+  if (c > 0n) book(s, p, at, what, false, c);
+  if (bank > 0n) book(s, p, at, what, true, bank);
+}
+function construct(s: State, p: P, id: string, amount: number): Result {
+  const f = withRight(s, p, "build");
+  if (isResult(f)) return f;
+  const energy = id === "energy";
+  if (!energy && !Object.hasOwn(BUILDINGS, id)) return no("Dit kun je niet bouwen.");
+  if (!Number.isInteger(amount) || amount < 1) return no("Vul een aantal in, hoger dan nul.");
+  const item = energy ? { name: "energie", price: FAMILY.energyPrice, max: FAMILY.maxEnergy } : BUILDINGS[id as BuildingId];
+  const key = id as BuildingId | "energy";
+  if (f[key] + amount > item.max) return no(`Het maximum is ${formatNumber(item.max)}. Je familie heeft er ${formatNumber(f[key])}.`);
+  const cost = item.price * BigInt(amount);
+  if (f.bank < cost) return no("Er staat niet genoeg op de familiebank.");
+  f.bank -= cost;
+  s.created -= cost;
+  f[key] += amount;
+  return ["goed", `${formatNumber(amount)}x ${item.name.toLowerCase()} gekocht voor ${formatMoney(cost)}.`];
+}
+function crush(s: State, p: P, at: number, id: number): Result {
+  const f = withRight(s, p);
+  const stop = blocked(s, p, at);
+  if (isResult(f) || stop) return isResult(f) ? f : stop!;
+  if (!f.crusher) return no("Je familie heeft nog geen crusher.");
+  const c = p.cars.find((x) => x.id === id);
+  const model = c && carModel(c.model);
+  if (!c || !model) return no("Deze auto heb je niet meer.");
+  const hour = Math.floor(at / HOUR);
+  if (f.crusherHour !== hour) Object.assign(f, { crusherHour: hour, crusherUsed: 0 });
+  if (f.crusherUsed >= crusherCapacity(f.crusher)) return no("De crusher zit vol. Volgend uur is er weer plek.");
+  f.crusherUsed++;
+  p.cars = p.cars.filter((x) => x !== c);
+  const bullets = bulletsForCar(model.price, c.damage);
+  p.bullets += bullets;
+  return ["goed", `${model.name} gecrusht. Je krijgt ${formatNumber(bullets)} kogels.`];
+}
+function attackFamily(s: State, p: P, at: number, name: string, bullets: number): Result {
+  const f = withRight(s, p, "attack");
+  const t = familyByName(s, name);
+  const stop = blocked(s, p, at) ?? inHiding(p, at);
+  if (isResult(f) || stop) return isResult(f) ? f : stop!;
+  if (!t || t === f) return no("Kies een andere familie.");
+  if (!Number.isInteger(bullets) || bullets < FAMILY_WAR.minBullets) return no(`Gebruik minimaal ${FAMILY_WAR.minBullets} kogels.`);
+  if (t.newUntil > at) return no(`${t.name} is nieuw en nog beschermd.`);
+  if (p.bullets < bullets) return no(`Je hebt maar ${formatNumber(p.bullets)} kogels.`);
+  const early = blocked(s, p, at, "familyWar");
+  if (early) return early;
+  wait(s, p, at, "familyWar");
+  p.bullets -= bullets;
+  f.newUntil = 0;
+  const { left, lost, fallen } = warDamage(t, bullets);
+  Object.assign(t, { walls: left.walls, houses: left.houses, shares: left.shares, energy: left.energy });
+  const damage = describeDamage(lost);
+  s.war.unshift({ at, text: `${f.name} tegen ${t.name}: ${fallen ? "gevallen" : damage}`, fallen });
+  s.war.length = Math.min(s.war.length, 20);
+  const up = rise(p, FAMILY_WAR.rankPoints);
+  if (!fallen) return ["goed", `${t.name} verliest: ${damage}.${up}`];
+  const prize = (t.bank * BigInt(FAMILY_WAR.winnerShareBp)) / BigInt(BP);
+  f.bank += prize;
+  s.created -= t.bank - prize;
+  s.families = s.families.filter((x) => x !== t);
+  return ["goed", `${t.name} is gevallen. Je familie krijgt ${formatMoney(prize)}.${up}`];
+}
+/** Elk uur: energie, inkomsten en uurloon. */
+function familyRound(s: State, at: number) {
+  for (const f of s.families) {
+    const need = energyPerHour(f);
+    if (f.energy < need) {
+      f.lastHour = "Te weinig energie: geen inkomsten en geen uurloon.";
+      continue;
+    }
+    f.energy -= need;
+    const income = incomePerHour(f);
+    f.bank += income;
+    s.created += income;
+    const wage = wagePerMember(f.shares, f.wage, f.members.length);
+    const total = wage * BigInt(f.members.length);
+    const paidOut = total > 0n && f.bank >= total;
+    if (paidOut) {
+      f.bank -= total;
+      for (const m of f.members) toMember(s, byName(s, m.name)!, at, "Uurloon familie", wage);
+    }
+    f.lastHour = `${formatMoney(income)} verdiend. ${paidOut ? `${formatMoney(wage)} loon per lid.` : total > 0n ? "Te weinig geld voor het uurloon." : "Geen uurloon ingesteld."}`;
+  }
+}
+/** Beheer van leden. */
+function manage(s: State, p: P, action: string, name: string, role: string): Result {
+  const right = action === "accept" || action === "reject" ? "recruit" : action === "kick" ? "kick" : action === "role" ? "roles" : action === "disband" ? "disband" : undefined;
+  const f = withRight(s, p, right);
+  if (isResult(f)) return f;
+  const mine = f.members.find((m) => m.name === p.name)!;
+  const target = f.members.find((m) => m.name === name);
+  switch (action) {
+    case "accept":
+      return f.waiting.includes(name) ? join(f, name) : no("Deze aanmelding bestaat niet meer.");
+    case "reject":
+      f.waiting = f.waiting.filter((n) => n !== name);
+      return ["mist", `${name} is afgewezen.`];
+    case "leave":
+      if (mine.role === "OWNER") return no("Draag de familie eerst over, of hef haar op.");
+      f.members = f.members.filter((m) => m !== mine);
+      return ["mist", `Je hebt ${f.name} verlaten.`];
+    case "disband":
+      if (f.members.length > 1) return no("Er zitten nog leden in de familie. Zet ze er eerst uit, of draag de familie over.");
+      if (f.bank > 0n) return no("Haal eerst het geld van de familiebank.");
+      s.families = s.families.filter((x) => x !== f);
+      return ["mist", `${f.name} is opgeheven.`];
+  }
+  if (!target || !outranks(mine.role, target.role)) return no("Dit kan alleen bij leden met een lagere rol.");
+  if (action === "kick") {
+    f.members = f.members.filter((m) => m !== target);
+    return ["mist", `${name} is uit de familie gezet.`];
+  }
+  const to = FAMILY_ROLES.find((x) => x === role);
+  if (!to || !(outranks(mine.role, to) || (to === "OWNER" && mine.role === "OWNER"))) return no("Je kunt alleen een lagere rol geven dan die van jezelf.");
+  if (to === "OWNER") mine.role = "LEADER";
+  target.role = to;
+  return ["goed", `${name} is nu ${FAMILY_ROLE_NAMES[to].toLowerCase()}.`];
+}
+
 /** Dezelfde extra handelingen als de bots op de server. */
 function botExtra(s: State, b: P, at: number) {
-  switch (rng(10)) {
+  switch (rng(12)) {
     case 0: return crime(s, b, at, "kidnap", KIDNAPS[rng(KIDNAPS.length)]!.id);
     case 1:
       if (!bestTool(owned(b))) buy(s, b, at, TOOLS[0].id);
@@ -597,7 +780,8 @@ function botExtra(s: State, b: P, at: number) {
       return shootPolice(s, b, at);
     case 7: {
       const targets = s.players.filter((p) => p.power < b.power).sort((x, y) => y.power - x.power).slice(0, 20);
-      return targets.length && attack(s, b, at, targets[rng(targets.length)]!.name);
+      const t = targets[rng(Math.max(1, targets.length))];
+      return t && attack(s, b, at, t.name);
     }
     case 8: {
       // Bots vermoorden alleen elkaar.
@@ -607,6 +791,29 @@ function botExtra(s: State, b: P, at: number) {
       if (rng(BOTS.murderOneIn) === 0) placeBounty(s, b, at, t.name, 10_000n, rng(2) === 0);
       const n = bulletsNeeded({ rankPoints: t.points, home: t.home, guards: t.guards, health: t.health }, b.murderBp);
       return rng(BOTS.murderOneIn) === 0 && b.bullets >= n && murder(s, b, at, t.name, n);
+    }
+    case 9: {
+      const f = familyOf(s, b.name);
+      if (!f) {
+        // Bots zonder familie melden zich soms bij jou.
+        const mine = familyOf(s, s.players[0]!.name);
+        if (mine && !mine.bot && !mine.waiting.includes(b.name) && mine.waiting.length < 10 && rng(3) === 0) mine.waiting.push(b.name);
+        return null;
+      }
+      if (b.bank > 1_000n) deposit(s, b, at, b.bank / 5n);
+      if (!f.bot || !may(roleOf(f, b.name), "build")) return null;
+      if (f.energy < 100) construct(s, b, "energy", 100);
+      const wish = (["walls", "shares", "coffeeshops", "labs", "houses", "crusher"] as const)[rng(6)]!;
+      if (f.bank > BUILDINGS[wish].price * 2n) construct(s, b, wish, 1);
+      if (rng(BOTS.murderOneIn) !== 0 || b.bullets < FAMILY_WAR.minBullets) return null;
+      const rivals = s.families.filter((x) => x.bot && x !== f);
+      return rivals.length > 0 && attackFamily(s, b, at, rivals[rng(rivals.length)]!.name, b.bullets);
+    }
+    case 10: {
+      const home = HOMES.findLast((h) => h.price * 2n <= b.cash && h.factorBp > homeOf(b.home).factorBp);
+      if (home) return safety(s, b, at, "home", home.id);
+      if (b.cash >= GUARDS.price * 4n && b.guards < GUARDS.max) return safety(s, b, at, "guard", "");
+      return b.cash >= PROTECTION.price * 4n && safety(s, b, at, "protect", "");
     }
     default: {
       for (const g of GOODS) if (owned(b)(g.id)) smuggle(s, b, at, g.id, owned(b)(g.id), "sell");
@@ -624,6 +831,12 @@ function runBots(s: State, now: number) {
   const bots = s.players.filter((p) => p.bot);
   while (s.tick + TICK <= now) {
     s.tick += TICK;
+    const hour = Math.floor(s.tick / HOUR);
+    if (s.familyHour !== hour) {
+      s.familyHour = hour;
+      familyRound(s, s.tick);
+      addBots(s, s.tick);
+    }
     const round = Math.floor(s.tick / (5 * 60_000));
     if (s.factory.round !== round) {
       s.factory.round = round;
@@ -650,30 +863,59 @@ function runBots(s: State, now: number) {
   }
 }
 
+/** Vult ontbrekende bots en botfamilies aan. Ook voor spellen die met minder bots begonnen. */
+function addBots(s: State, at: number) {
+  const types = Object.keys(PLAYER_TYPES) as Type[];
+  const known = new Set(s.players.map((p) => p.name.toLowerCase()));
+  for (const name of BOTS.names) {
+    if (known.has(name.toLowerCase())) continue;
+    s.players.push(newPlayer(name, types[rng(types.length)]!, true, at));
+    s.created += START.cash;
+  }
+  for (const [i, name] of BOTS.families.entries()) {
+    if (s.families.some((f) => f.name === name)) continue;
+    const crew = BOTS.names.slice(i * BOTS.perFamily, (i + 1) * BOTS.perFamily).filter((n) => !familyOf(s, n));
+    if (crew.length === 0) continue;
+    s.families.push({
+      ...newFamily(name, true, at), houses: 3, walls: 20, shares: 5, coffeeshops: 1, wage: 200n,
+      members: crew.map((n, k) => ({ name: n, role: k === 0 ? "OWNER" : k === 1 ? "LEADER" : k < 4 ? "MANAGER" : "MEMBER" })),
+    });
+  }
+}
+
 function newGame(name: string, type: Type): State {
   const now = Date.now();
-  const types = Object.keys(PLAYER_TYPES) as Type[];
   const me = newPlayer(name, type, false, now);
-  const players = [me, ...BOTS.names.map((n) => newPlayer(n, types[rng(types.length)]!, true, now - 6 * HOUR))];
-  const s: State = { v: 1, players, street: [], book: [], created: START.cash * BigInt(players.length), tick: now - 6 * HOUR,
-    prices: { hour: 0, list: {} }, nextCar: 1, factory: { round: 0, stock: {} }, police: { round: 0, killed: {} }, bounties: [], detectives: [], fights: [], owner: { on: false, noWait: false, always: false, used: false } };
+  const players = [me];
+  const s: State = { v: 1, players, street: [], book: [], created: START.cash, tick: now - 6 * HOUR,
+    prices: { hour: 0, list: {} }, nextCar: 1, factory: { round: 0, stock: {} }, police: { round: 0, killed: {} }, bounties: [], detectives: [], fights: [], families: [], familyHour: Math.floor((now - 6 * HOUR) / HOUR), war: [], owner: { on: false, noWait: false, always: false, used: false } };
   s.book.push({ at: now, what: "Startgeld", bank: false, amount: START.cash, balance: START.cash });
+  addBots(s, now - 6 * HOUR);
   runBots(s, now); // de wereld draait al zes uur
   return s;
 }
 
 // --- Schermen --------------------------------------------------------------
 
-const VIEWS = {
-  hoofdkwartier: "Hoofdkwartier", misdaad: "Misdaad", autostelen: "Auto stelen", gijzelen: "Gijzelen", pimpen: "Pimpen", gevangenis: "Gevangenis",
-  bank: "Bank", winkel: "Winkel", garage: "Garage", reizen: "Reizen", smokkelen: "Smokkelen",
-  powerlijst: "Powerlijst", moord: "Moord", premies: "Premielijst", politie: "Politie", kogels: "Kogels", veiligheid: "Veiligheid", spelers: "Spelers", rangen: "Rangen", data: "Data", owner: "Owner mode",
-} as const;
-type View = keyof typeof VIEWS;
+const viewId = (path: string) => path.replaceAll("-", "");
+const EXTRA_PAGES = [{ path: "spelers", name: "Alle spelers" }, { path: "rangen", name: "Rangen" }, { path: "data", name: "Data" }];
+/** Hetzelfde menu als het spel. Forum, vrienden en uitnodigen hebben alleen zin met echte spelers. */
+const SECTIONS = [
+  ...MENU.map((m) => (m.name === "Spelers" ? { ...m, pages: EXTRA_PAGES } : { ...m, pages: m.pages.filter((p) => p.path !== "familie-forum") })),
+  { name: "Owner mode", pages: [{ path: "owner", name: "Owner mode" }] },
+].map((m) => ({ name: m.name, pages: m.pages.map((p) => ({ id: viewId(p.path) as View, name: p.name })) }));
+
+type View =
+  | "hoofdkwartier" | "misdaad" | "autostelen" | "gijzelen" | "pimpen" | "gevangenis" | "bank" | "winkel" | "garage" | "reizen" | "smokkelen" | "powerlijst" | "moord" | "premies"
+  | "politie" | "kogels" | "veiligheid" | "familie" | "familiebank" | "familiebouwen" | "familieoorlog" | "families" | "spelers" | "rangen" | "data" | "owner" | "speler";
 const view = (): View => {
   const h = location.hash.slice(1);
-  return h in VIEWS ? (h as View) : "misdaad";
+  if (h.startsWith("speler-")) return "speler";
+  return Object.hasOwn(PAGES, h) && h !== "speler" ? (h as View) : "misdaad";
 };
+const sectionOf = (v: View) => SECTIONS.find((m) => m.pages.some((p) => p.id === (v === "speler" ? "spelers" : v)))!;
+/** Klikbare naam die naar het profiel met alle acties gaat. */
+const who = (name: string) => `<a class="wie" href="#speler-${esc(name)}">${esc(name)}</a>`;
 const timer = (until: number, done = "Klaar") => `<span data-until="${Number(until)}" data-done="${done}">${until > Date.now() ? formatDuration((until - Date.now()) / 1_000) : done}</span>`;
 const panel = (title: string, body: string) => `<section class="paneel">${title ? `<h2>${title}</h2>` : ""}${body}</section>`;
 const table = (head: string[], rows: string[][], right: number[] = [], mine = -1) => {
@@ -722,6 +964,7 @@ function updateShop() {
 }
 document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (el.id.startsWith("b-")) quantity.set(el.id, el.value.trim());
   if (!el.closest(".koop")) return;
   quantity.set(el.id.slice(2), el.value.trim());
   updateShop();
@@ -738,10 +981,101 @@ document.addEventListener("click", (e) => {
 });
 
 const namesList = (s: State) => `<datalist id="namen">${s.players.slice(1).map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>`;
-const LINKS: Partial<Record<CooldownAction, View>> = { crime: "misdaad", stealCar: "autostelen", kidnap: "gijzelen", pimp: "pimpen", travel: "reizen", attack: "powerlijst", range: "kogels", shoot: "moord", hide: "veiligheid" };
+const LINKS: Partial<Record<CooldownAction, View>> = { crime: "misdaad", stealCar: "autostelen", kidnap: "gijzelen", pimp: "pimpen", travel: "reizen", attack: "powerlijst", range: "kogels", shoot: "moord", hide: "veiligheid", familyWar: "familieoorlog" };
 const ACTIVITIES = [...CRIMES.map((c) => ({ id: c.id as string, name: c.name as string })), ...KIDNAPS.map((k) => ({ id: k.id, name: `Gijzeling: ${k.name}` })), { id: "auto", name: "Auto stelen" }];
 
+/** Vast inkomen en de beste volgende stappen. */
+function empire(s: State, me: P): string {
+  const f = familyOf(s, me.name);
+  const position = {
+    rankPoints: me.points, cash: me.cash, bank: me.bank, street: me.pimp.street, windows: me.pimp.windows, wage: f ? wagePerMember(f.shares, f.wage, f.members.length) : null,
+    power: me.power, home: me.home, owned: owned(me),
+  };
+  const income = passiveIncome(position);
+  return panel("Je imperium", facts([["Vast inkomen per uur", formatMoney(income.total)], ["Pimpen", formatMoney(income.pimp)], ["Uurloon familie", formatMoney(income.wage)], ["Vermogen", formatMoney(me.cash + me.bank)]])
+    + `<ul class="stappen">${nextSteps(position).map((x) => `<li><a href="#${viewId(x.path)}">${esc(x.text)}</a></li>`).join("")}</ul>`);
+}
+const facts = (list: [string, string][]) => `<dl class="feiten">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+const noFamily = () => title("Familie", "Je zit nog niet in een familie.", "familie") + panel("", `<p class="pad">Meld je aan bij een familie of richt er zelf een op. <a href="#families">Bekijk alle families</a></p>`);
+
 const cheats = play("owner:clear", "Wachttijden wissen", false, true) + play("owner:cash", "+ $100.000") + play("owner:rankup", "Rang omhoog") + play("owner:skip1", "1 uur vooruit");
+
+const familyPages = {
+  families(s: State, me: P) {
+    const mine = familyOf(s, me.name);
+    const list = [...s.families].sort((a, b) => b.walls - a.walls);
+    return title("Alle families", "Een familie bouwt samen, betaalt uurloon en voert oorlog.", "familie")
+      + panel("", table(["Familie", "Leden", "Muren", ""], list.map((f) => [`<b>${esc(f.name)}</b>`, `${f.members.length} van ${maxMembers(f.houses)}`, formatNumber(f.walls), mine ? "" : play(`familyApply:${f.name}`, "Aanmelden", false, true, `Aanmelden bij ${f.name}`)]), [1, 2, 3], mine ? list.indexOf(mine) : -1))
+      + (mine ? "" : panel("Zelf een familie oprichten", `<form class="pad" id="f-nieuw"><label>Naam<input id="fnaam" required maxlength="${FAMILY.nameMax}" autocomplete="off"><span class="mist klein">Kost ${formatMoney(FAMILY.price)} contant. Je moet minimaal ${RANKS[FAMILY.minRankIndex]!.name} zijn.</span></label><button class="vol">Oprichten</button></form>`));
+  },
+  familie(s: State, me: P) {
+    const f = familyOf(s, me.name);
+    if (!f) return noFamily();
+    const role = roleOf(f, me.name);
+    const order = [...f.members].sort((a, b) => FAMILY_ROLES.indexOf(a.role) - FAMILY_ROLES.indexOf(b.role));
+    return title(esc(f.name), `Jouw rol: ${FAMILY_ROLE_NAMES[role]}. ${f.lastHour ? `Laatste uur: ${esc(f.lastHour)}` : ""}`, "familie")
+      + panel("", facts([["Familiebank", formatMoney(f.bank)], ["Energie", formatNumber(f.energy)], ["Uurloon per lid", formatMoney(wagePerMember(f.shares, f.wage, f.members.length))], ["Muren", formatNumber(f.walls)], ["Huizen", formatNumber(f.houses)], ["Aandelen", formatNumber(f.shares)]]))
+      + (may(role, "recruit") && f.waiting.length ? panel("Aanmeldingen", table([], f.waiting.map((n) => [who(n), rankProgress(byName(s, n)!.points).name, `<div class="knoppen">${play(`familyAccept:${n}`, "Aannemen", false, true)}${play(`familyReject:${n}`, "Afwijzen")}</div>`]), [2])) : "")
+      + panel(`Leden, ${f.members.length} van ${maxMembers(f.houses)}`, table([], order.map((m) => {
+          const lower = outranks(role, m.role);
+          const give = lower && may(role, "roles")
+            ? `<select data-role="${esc(m.name)}" aria-label="Rol van ${esc(m.name)}">${FAMILY_ROLES.filter((x) => outranks(role, x) || role === "OWNER").map((x) => `<option value="${x}"${x === m.role ? " selected" : ""}>${FAMILY_ROLE_NAMES[x]}</option>`).join("")}</select>`
+            : FAMILY_ROLE_NAMES[m.role];
+          return [m.name === me.name ? `<b>${esc(m.name)}</b>` : who(m.name), rankProgress(byName(s, m.name)!.points).name, give, lower && may(role, "kick") ? play(`familyKick:${m.name}`, "Verwijderen", false, false, `Verwijderen: ${m.name}`) : ""];
+        }), [3], order.findIndex((m) => m.name === me.name)))
+      + panel("Wie mag wat", table([], Object.values(FAMILY_RIGHTS).map((x) => [`<b>${x.name}</b>`, `<span class="mist">${x.roles.map((y) => FAMILY_ROLE_NAMES[y]).join(", ")}</span>`])))
+      + `<div>${role === "OWNER" ? play("familyDisband", "Familie opheffen") : play("familyLeave", "Familie verlaten")}</div>`;
+  },
+  familiebank(s: State, me: P) {
+    const f = familyOf(s, me.name);
+    if (!f) return noFamily();
+    const role = roleOf(f, me.name);
+    const wage = wagePerMember(f.shares, f.wage, f.members.length);
+    return title("Familiebank", `Er staat ${formatMoney(f.bank)} op de bank.`, "bank")
+      + `<div class="twee">${panel("Storten", `<form class="pad" id="f-stort"><label>Bedrag<input id="fstort" inputmode="numeric" required autocomplete="off"><span class="mist klein">Gaat van je eigen bank. Daar staat ${formatMoney(me.bank)}.</span></label><button class="vol">Storten</button></form>`)}${may(role, "payout") ? panel("Uitbetalen aan een lid", `<form class="pad" id="f-betaal"><label>Lid<select id="flid">${f.members.map((m) => `<option>${esc(m.name)}</option>`).join("")}</select></label><label>Bedrag<input id="fbetaal" inputmode="numeric" required autocomplete="off"></label><button class="vol">Uitbetalen</button></form>`) : ""}${panel("Uurloon", `<form class="pad" id="f-loon"><p>${formatNumber(f.shares)} aandelen x ${formatMoney(f.wage)}, verdeeld over ${f.members.length} ${f.members.length === 1 ? "lid" : "leden"}: <b>${formatMoney(wage)} per uur</b>.</p>${may(role, "wage") ? `<label>Bedrag per aandeel<input id="floon" inputmode="numeric" required value="${f.wage}"><span class="mist klein">Maximaal ${formatMoney(FAMILY.maxWagePerShare)}. Zonder energie wordt er niets betaald.</span></label><button>Opslaan</button>` : ""}</form>`)}</div>`;
+  },
+  familiebouwen(s: State, me: P) {
+    const f = familyOf(s, me.name);
+    if (!f) return noFamily();
+    const allowed = may(roleOf(f, me.name), "build");
+    const use = energyPerHour(f);
+    const items = [
+      ...(Object.keys(BUILDINGS) as BuildingId[]).map((id) => ({ id: id as BuildingId | "energy", ...BUILDINGS[id], have: f[id] })),
+      { id: "energy" as const, name: "Energie", price: FAMILY.energyPrice, max: FAMILY.maxEnergy, text: `Verbruik nu ${use} per uur`, have: f.energy },
+    ];
+    return title("Bouwen", `Op de familiebank staat ${formatMoney(f.bank)}. De energie is genoeg voor ${formatNumber(Math.floor(f.energy / use))} uur. Daarna stoppen inkomsten en uurloon.`, "bouwen")
+      + cards(items.map((b) => card(itemArt(b.id), `${b.name} <span class="mist">${formatNumber(b.have)} van ${formatNumber(b.max)}</span>`, b.text, allowed
+          ? `<div class="rij"><input id="b-${b.id}" class="aantal" aria-label="Aantal ${b.name}" inputmode="numeric" value="${quantity.get(`b-${b.id}`) ?? (b.id === "energy" ? 100 : 1)}">${play(`familyBuild:${b.id}`, formatMoney(b.price), b.have >= b.max || f.bank < b.price, true, `Kopen: ${b.name}`)}</div>` : "")))
+      + (allowed ? "" : `<p class="mist">Alleen owner, leader en manager kunnen bouwen.</p>`);
+  },
+  familieoorlog(s: State, me: P, now: number) {
+    const f = familyOf(s, me.name);
+    if (!f) return noFamily();
+    const t = until(s, me, now, "familyWar");
+    const per = FAMILY_WAR.bulletsPer;
+    return title("Oorlog", "Kogels slopen eerst muren, dan huizen, aandelen en energie. Is alles op, dan valt de familie en krijgt jouw familie de helft van hun bank.", "oorlog")
+      + (may(roleOf(f, me.name), "attack")
+        ? panel("Aanvallen", `<form class="pad" id="f-aanval"><label>Familie<select id="fdoel">${s.families.filter((x) => x !== f).sort((a, b) => a.walls - b.walls).map((x) => `<option value="${esc(x.name)}">${esc(x.name)}, ${formatNumber(x.walls)} muren${x.newUntil > now ? ", nog beschermd" : ""}</option>`).join("")}</select></label><label>Kogels<input id="fkogels" inputmode="numeric" required autocomplete="off"><span class="mist klein">Je hebt er ${formatNumber(me.bullets)}. Per muur ${per.walls}, huis ${formatNumber(per.houses)}, aandeel ${per.shares}, energie ${per.energy}.</span></label><button class="vol"${t ? " disabled" : ""}>${t ? timer(t) : "Aanvallen"}</button></form>`)
+        : `<p class="mist">Alleen owner, leader en manager kunnen aanvallen.</p>`)
+      + panel("Oorlogslog", s.war.length ? table([], s.war.map((w) => [`<span class="mist">${formatDateTime(new Date(w.at))}</span>`, `<span class="${w.fallen ? "slecht" : ""}">${esc(w.text)}</span>`])) : `<p class="pad mist">Het is nog rustig.</p>`);
+  },
+  speler(s: State, me: P, now: number) {
+    const p = byName(s, location.hash.slice("#speler-".length));
+    if (!p) return title("Niet gevonden", "Deze speler bestaat niet.");
+    const top = facts([
+      ["Rang", rankProgress(p.points).name], ["Type", PLAYER_TYPES[p.type].name + (p.bot ? " (computerspeler)" : "")], ["Power", formatNumber(p.power)],
+      ["Familie", esc(familyOf(s, p.name)?.name ?? "Geen")], ["Moordpunten", formatNumber(p.murderPoints)], ["Keer gestorven", formatNumber(p.deaths)],
+    ]);
+    if (p === me) return title(esc(p.name), "Dit ben jij.") + panel("", top);
+    const wrong = p.power >= me.power ? "Deze speler heeft evenveel of meer power dan jij." : p.newcomerUntil > now ? "Beschermd als nieuwkomer." : p.protectedUntil > now ? "Heeft bescherming." : p.hiddenUntil > now ? "Is ondergedoken." : "";
+    const [ta, ts] = [until(s, me, now, "attack"), until(s, me, now, "shoot")];
+    const stuck = me.jail > now;
+    const n = esc(p.name);
+    return title(n) + panel("", top)
+      + (p.jail > now ? panel("Zit in de gevangenis", `<div class="pad stapel"><p>Nog ${timer(p.jail, "even")}, voor: ${esc(p.why)}.</p><div class="knoppen links">${play(`breakout:${p.name}`, "Uitbreken", stuck, true)}${play(`buyout:${p.name}`, `Uitkopen, ${formatMoney(buyoutPrice((p.jail - now) / 1_000))}`, stuck)}</div></div>`) : "")
+      + `<div class="twee">${panel("Attack", `<div class="pad stapel"><p class="mist">${wrong || `Steel contant geld. Je kans is ${formatChance(attackChanceBp(me.power, p.power))}.`}</p>${play(`attack:${p.name}`, ta ? timer(ta) : "Aanvallen", !!wrong || !!ta, true)}</div>`)}${panel("Geld overmaken", `<form class="pad" id="over"><input type="hidden" id="aan" value="${n}"><label>Bedrag<input id="overbedrag" inputmode="numeric" autocomplete="off" required><span class="mist klein">Van je bank. Daar staat ${formatMoney(me.bank)}.</span></label><button class="vol"${stuck ? " disabled" : ""}>Overmaken</button></form>`)}${panel("Schieten", `<form class="pad" id="schiet"><input type="hidden" id="doelwit" value="${n}"><label>Kogels<input id="aantalkogels" inputmode="numeric" autocomplete="off" required><span class="mist klein">Je hebt er ${formatNumber(me.bullets)}. Jullie moeten in hetzelfde land zijn.</span></label><button class="vol"${ts ? " disabled" : ""}>${ts ? timer(ts) : "Schieten"}</button></form>`)}${panel("Detective", `<form class="pad" id="detective"><input type="hidden" id="gezocht" value="${n}"><label>Hoe lang zoeken<select id="uren">${DETECTIVE.hours.map((h) => `<option value="${h}">${h} uur, ${formatMoney(DETECTIVE.pricePerHour * BigInt(h))}</option>`).join("")}</select></label><button class="vol">Huren</button></form>`)}${panel("Premie", `<form class="pad" id="premie"><input type="hidden" id="premiedoel" value="${n}"><label>Bedrag<input id="premiebedrag" inputmode="numeric" autocomplete="off" required><span class="mist klein">Minimaal ${formatMoney(BOUNTY.min)}, contant.</span></label><label class="rij"><input type="checkbox" id="anoniem"><span>Anoniem, 25% extra</span></label><button class="vol">Premie plaatsen</button></form>`)}</div>`;
+  },
+};
 
 const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
   hoofdkwartier(s, me, now) {
@@ -749,10 +1083,11 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const limits = RANKS[r.index]!;
     return title("Hoofdkwartier", `${esc(me.name)}, ${PLAYER_TYPES[me.type].name}`, "hoofdkwartier")
       + panel("Rang", `<div class="pad"><div class="rij"><b class="vul">${r.name}</b><span class="mist">${r.next ?? "Hoogste rang"}</span></div>${bar(r.percent)}<p class="mist klein">${r.percent}% · Meenemen: ${limits.drink} drank, ${limits.drugs} drugs</p></div>`)
+      + empire(s, me)
       + (s.fights.length ? panel("Aanvallen", table([], s.fights.slice(0, 6).map((f) => [`<span class="mist">${formatDateTime(new Date(f.at)).slice(-5)}</span>`, `<span class="${f.mine ? "slecht" : ""}">${esc(f.text)}</span>`]))) : "")
       + panel("Op straat", table([], s.street.map((x) => [
           `<span class="mist">${formatDateTime(new Date(x.at)).slice(-5)}</span>`,
-          `<b>${esc(x.name)}</b> <span class="mist">${esc(x.crime)}</span>`,
+          `${who(x.name)} <span class="mist">${esc(x.crime)}</span>`,
           `<span class="${x.result === "Gelukt" ? "goed" : x.result === "Gepakt" ? "slecht" : "mist"}">${esc(x.result)}</span>`,
         ]), [2]))
       + `<div class="twee">${panel("Wachttijden", table([], Object.entries(COOLDOWNS).map(([id, c]) => {
@@ -760,6 +1095,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
           return [c.name, c.phase > SITE.phase ? `<span class="mist">Komt later</span>` : t ? timer(t) : `<a class="goed" href="#${LINKS[id as CooldownAction]}">Klaar</a>`];
         }), [1]))}${panel("Pogingen", table(["Misdaad", "Gelukt", "Totaal"], ACTIVITIES.map((c) => [c.name, formatNumber(me.stats[c.id]?.successes ?? 0), formatNumber(me.stats[c.id]?.attempts ?? 0)]), [1, 2]))}</div>`;
   },
+  ...familyPages,
   misdaad: (s, me, now) => crimePage(s, me, now, "crime"),
   gijzelen: (s, me, now) => crimePage(s, me, now, "kidnap"),
   autostelen(s, me, now) {
@@ -787,12 +1123,12 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
       + panel("Showroom", cards(CARS.map((c) => shop(c, carArt(c.id), "Zonder schade"))))
       + panel("Vliegtuigen", cards(PLANES.map((p) => shop(p, itemArt(p.id), `Reizen in ${p.travelSeconds / 60} min`, !!owned(me)(p.id)))));
   },
-  garage(_s, me, now) {
+  garage(s, me, now) {
     return title("Garage", `${me.cars.length} van ${CAR_THEFT.garageSize} plaatsen bezet. Een auto blijft in het land waar je hem kreeg.`, "garage")
       + (me.cars.length ? cards(me.cars.map((c) => {
           const m = carModel(c.model)!;
           const off = me.jail > now || c.country !== me.country;
-          return card(carArt(c.model), m.name, `${Number(c.damage)}% schade · ${esc(c.country)}`, play(`sell:${c.id}`, `Verkopen ${formatMoney(sellPrice(m.price, c.damage))}`, off, true) + (c.damage ? play(`repair:${c.id}`, `Repareren ${formatMoney(repairPrice(m.price, c.damage))}`, off) : ""));
+          return card(carArt(c.model), m.name, `${Number(c.damage)}% schade · ${esc(c.country)}`, play(`sell:${c.id}`, `Verkopen ${formatMoney(sellPrice(m.price, c.damage))}`, off, true) + (familyOf(s, me.name)?.crusher ? play(`crush:${c.id}`, `Crushen, ${formatNumber(bulletsForCar(m.price, c.damage))} kogels`, me.jail > now) : "") + (c.damage ? play(`repair:${c.id}`, `Repareren ${formatMoney(repairPrice(m.price, c.damage))}`, off) : ""));
         })) : panel("", `<p class="pad mist">Je garage is leeg. <a href="#autostelen">Steel een auto</a> of koop er een in de <a href="#winkel">showroom</a>.</p>`));
   },
   reizen(s, me, now) {
@@ -841,7 +1177,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const state = (p: P) => (p.newcomerUntil > now ? "Nieuwkomer" : p.protectedUntil > now ? "Beschermd" : p.hiddenUntil > now ? "Ondergedoken" : "");
     return title("Powerlijst", `Je staat op plaats ${all.indexOf(me) + 1}. Met Attack steel je contant geld van spelers onder je. Meer power koop je in de <a href="#winkel">winkel</a>.`, "aanval")
       + (t ? `<p class="mist">Volgende Attack over ${timer(t)}</p>` : "")
-      + panel("", table(["Speler", "Rang", "Power", ""], all.map((p) => [esc(p.name), rankProgress(p.points).name, formatNumber(p.power),
+      + panel("", table(["Speler", "Rang", "Power", ""], all.map((p) => [p === me ? esc(p.name) : who(p.name), rankProgress(p.points).name, formatNumber(p.power),
           p === me || p.power >= me.power ? "" : state(p) ? `<span class="mist">${state(p)}</span>` : play(`attack:${p.name}`, `Attack ${formatChance(attackChanceBp(me.power, p.power))}`, !!t, true, `Attack: ${p.name}`)]), [2, 3], all.indexOf(me)));
   },
   moord(s, me, now) {
@@ -852,7 +1188,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
       const found = d.found > 0 && d.found <= now;
       const text = found ? (follow > now ? (target && target.hiddenUntil <= now ? `Is nu in ${target.country}` : "Spoor kwijt, waarschijnlijk ondergedoken") : "Volgt niet meer") : d.ends > now ? "Zoekt nog" : "Niet gevonden";
       const end = found ? follow : d.ends;
-      return [esc(d.target), esc(text), end > now ? timer(end) : ""];
+      return [who(d.target), esc(text), end > now ? timer(end) : ""];
     });
     return title("Moord", "Je moet in hetzelfde land zijn als je doelwit. Rang, woning en lijfwachten van het doelwit bepalen hoeveel kogels je nodig hebt. Moordervaring verlaagt dat aantal.", "moord")
       + namesList(s)
@@ -866,7 +1202,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
       + panel("Open premies", list.length ? table(["Doelwit", "Premie", "Geplaatst door", ""], list.map((b) => {
           const mine = b.target === me.name;
           const known = !b.anonymous || b.known;
-          return [mine ? "Jij" : esc(b.target), formatMoney(b.amount), known ? esc(b.placer) : "Anoniem", `<div class="knoppen">${mine ? play(`buyOff:${b.id}`, `Afkopen ${formatMoney(b.amount * BOUNTY.buyOffTimes)}`, false, true) : ""}${known ? "" : play(`reveal:${b.id}`, `Wie? ${formatMoney(b.amount * BOUNTY.revealTimes)}`)}</div>`];
+          return [mine ? "Jij" : who(b.target), formatMoney(b.amount), known ? who(b.placer) : "Anoniem", `<div class="knoppen">${mine ? play(`buyOff:${b.id}`, `Afkopen ${formatMoney(b.amount * BOUNTY.buyOffTimes)}`, false, true) : ""}${known ? "" : play(`reveal:${b.id}`, `Wie? ${formatMoney(b.amount * BOUNTY.revealTimes)}`)}</div>`];
         }), [1, 3]) : `<p class="pad mist">Er staan nu geen premies open.</p>`)
       + panel("Premie plaatsen", `<form class="pad" id="premie"><label>Doelwit<input id="premiedoel" list="namen" autocomplete="off" required></label><label>Bedrag<input id="premiebedrag" inputmode="numeric" autocomplete="off" required><span class="mist klein">Minimaal ${formatMoney(BOUNTY.min)}, contant.</span></label><label class="rij"><input type="checkbox" id="anoniem"><span>Anoniem, 25% extra. Anderen kunnen je naam kopen voor 3x de premie.</span></label><button class="vol">Plaatsen</button></form>`);
   },
@@ -902,12 +1238,12 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const exp = breakoutExperience(me.breakout.bp, me.breakout.at || null, now);
     const inside = s.players.filter((p) => p.jail > now).sort((a, b) => b.jail - a.jail);
     return title("Gevangenis", me.jail > now ? `Je zit vast voor: ${esc(me.why)}. Nog ${timer(me.jail, "even")}.` : `Help een ander eruit. Je kans is ${formatChance(breakoutChanceBp(exp))}, je hebt uitbreekrang ${breakoutRank(exp)} van 7. Mislukt het, dan zit je zelf vast.`, "gevangenis")
-      + panel("Wie zit er vast", inside.length ? table(["Speler", "Reden", "Vrij over", ""], inside.map((p) => [esc(p.name), esc(p.why), timer(p.jail, "Vrij"), p === me || me.jail > now ? "" : `<div class="knoppen">${play(`breakout:${p.name}`, "Uitbreken", false, true)}${play(`buyout:${p.name}`, formatMoney(buyoutPrice((p.jail - now) / 1_000)), false, false, `Uitkopen: ${p.name}`)}</div>`]), [2, 3]) : `<p class="pad mist">De cellen zijn leeg.</p>`);
+      + panel("Wie zit er vast", inside.length ? table(["Speler", "Reden", "Vrij over", ""], inside.map((p) => [p === me ? esc(p.name) : who(p.name), esc(p.why), timer(p.jail, "Vrij"), p === me || me.jail > now ? "" : `<div class="knoppen">${play(`breakout:${p.name}`, "Uitbreken", false, true)}${play(`buyout:${p.name}`, formatMoney(buyoutPrice((p.jail - now) / 1_000)), false, false, `Uitkopen: ${p.name}`)}</div>`]), [2, 3]) : `<p class="pad mist">De cellen zijn leeg.</p>`);
   },
   spelers(s, me) {
     const all = [...s.players].sort((a, b) => b.points - a.points);
-    return title("Spelers", "Op volgorde van rang. Iedereen behalve jij is een computerspeler.", "spelers")
-      + panel("", table(["", "Speler", "Rang", "Vermogen"], all.map((p, i) => [String(i + 1), `${esc(p.name)}${p === me ? " (jij)" : ""}`, rankProgress(p.points).name, formatMoney(p.cash + p.bank)]), [3], all.indexOf(me)));
+    return title("Spelers", "Op volgorde van rang. Klik op een naam voor alle acties. Iedereen behalve jij is een computerspeler.", "spelers")
+      + panel("", table(["", "Speler", "Rang", "Vermogen"], all.map((p, i) => [String(i + 1), p === me ? `${esc(p.name)} (jij)` : who(p.name), rankProgress(p.points).name, formatMoney(p.cash + p.bank)]), [3], all.indexOf(me)));
   },
   rangen(_s, me) {
     const mine = rankProgress(me.points).index;
@@ -924,12 +1260,12 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
       const share = (n: number) => (t.attempts ? formatChance(Math.round((n * 1_000) / t.attempts) * 10) : "-");
       return [c.name, formatNumber(t.attempts), share(t.successes), share(t.jailed), formatMoney(t.loot), t.attempts ? formatMoney(t.loot / BigInt(t.attempts)) : "-"];
     });
-    const supply = s.players.reduce((n, p) => n + p.cash + p.bank, 0n);
+    const supply = s.players.reduce((n, p) => n + p.cash + p.bank, 0n) + s.families.reduce((n, f) => n + f.bank, 0n);
     const head = ["Misdaad", "Pogingen", "Gelukt", "Gepakt", "Buit", "Per poging"];
     return title("Data", `Voor het afstellen van de balans. Startkans tot maximaal ${formatChance(CRIME.maxChanceBp)}.`)
       + panel(`Computerspelers (${BOTS.names.length})`, table(head, sum(s.players.slice(1)), [1, 2, 3, 4, 5]))
       + panel(s.owner.used ? "Jij (owner mode gebruikt, dus niet zuiver)" : "Jij", table(head, sum([me]), [1, 2, 3, 4, 5]))
-      + panel("Geld in omloop", table([], [["Ontstaan min verdwenen", formatMoney(s.created)], ["Saldo's van alle spelers", formatMoney(supply)], ["Onverklaard", formatMoney(supply - s.created)]], [1]))
+      + panel("Geld in omloop", table([], [["Ontstaan min verdwenen", formatMoney(s.created)], ["Saldo's van spelers en families", formatMoney(supply)], ["Onverklaard", formatMoney(supply - s.created)]], [1]))
       + panel("Voortgang meenemen of wissen", `<form class="pad" id="code"><p class="mist klein">Kopieer deze code om je spel te bewaren of op een ander apparaat verder te spelen. Plak hem daar en kies Laden.</p><label>Spelcode<textarea id="spelcode" rows="3" spellcheck="false">${btoa(pack(s))}</textarea></label><div class="rij"><button class="vul" value="kopie">Kopiëren</button><button class="vul" value="laad">Laden</button><button class="vul slecht" value="wis">Wissen</button></div></form>`);
   },
   owner(s, me) {
@@ -937,7 +1273,7 @@ const PAGES: Record<View, (s: State, me: P, now: number) => string> = {
     const options = (list: readonly string[], now: string) => list.map((x) => `<option${x === now ? " selected" : ""}>${x}</option>`).join("");
     return title("Owner mode", "Testhulpmiddelen. Ze gelden alleen voor jou, niet voor de bots.")
       + panel("Schakelaars", `<div class="pad" style="display:grid;gap:10px">${check("on", s.owner.on, "Cheatbalk tonen", "Snelknoppen onderaan elk scherm.")}${check("noWait", s.owner.noWait, "Geen wachttijden", "Je kunt alles direct opnieuw doen.")}${check("always", s.owner.always, "Altijd succes", "Misdaden, gijzelen, stelen, uitbreken, Attack en politie schieten lukken altijd.")}</div>`)
-      + panel("Direct", `<div class="pad knoppen links">${cheats}${play("owner:items", "Alle spullen")}${play("owner:health", "Gezondheid 100%")}${play("owner:hurt", "Gezondheid 20%")}${play("owner:bullets", "10.000 kogels")}${play("owner:power", "5.000 power")}${play("owner:vulnerable", "Bescherming weg")}${play("owner:empty", "Contant op nul")}${play("owner:skip24", "24 uur vooruit")}</div>`)
+      + panel("Direct", `<div class="pad knoppen links">${cheats}${play("owner:items", "Alle spullen")}${play("owner:health", "Gezondheid 100%")}${play("owner:hurt", "Gezondheid 20%")}${play("owner:bullets", "10.000 kogels")}${play("owner:power", "5.000 power")}${play("owner:family", "$5.000.000 familiebank")}${play("owner:vulnerable", "Bescherming weg")}${play("owner:empty", "Contant op nul")}${play("owner:skip24", "24 uur vooruit")}</div>`)
       + panel("Instellen", `<div class="pad drie"><form id="o-geld"><label>Contant geld erbij<input id="ogeld" inputmode="numeric" value="1.000.000"></label><button>Geld geven</button></form><form id="o-rang"><label>Rang<select id="orang">${options(RANKS.map((r) => r.name), rankProgress(me.points).name)}</select></label><button>Rang zetten</button></form><form id="o-land"><label>Land<select id="oland">${options(COUNTRIES, me.country)}</select></label><button>Verplaatsen</button></form></div>`);
   },
 };
@@ -951,14 +1287,20 @@ function draw() {
   const me = s.players[0]!;
   const v = view();
   const rank = rankProgress(me.points);
-  $("#menu nav").innerHTML = Object.entries(VIEWS).map(([id, n]) => `<a href="#${id}"${id === v ? ' aria-current="page"' : ""}>${n}</a>`).join("");
-  const active = $("#menu nav [aria-current]");
-  $("#menu nav").scrollLeft = active.offsetLeft - 60;
+  const section = sectionOf(v);
+  $("#menu nav").innerHTML = SECTIONS.map((m) => `<a href="#${m.pages[0]!.id}"${m === section ? ' aria-current="true"' : ""}>${m.name}</a>`).join("");
+  $("#tabs").hidden = section.pages.length < 2;
+  $("#tabs").innerHTML = section.pages.map((p) => `<a href="#${p.id}"${p.id === v ? ' aria-current="page"' : ""}>${p.name}</a>`).join("");
+  for (const nav of ["#menu nav", "#tabs"]) {
+    const active = document.querySelector<HTMLElement>(`${nav} [aria-current]`);
+    if (active) $(nav).scrollLeft = active.offsetLeft - 60;
+  }
   $("#cheats").hidden = !s.owner.on;
   $("#cheats").innerHTML = s.owner.on ? cheats : "";
+  const go = (to: View, text: string) => `<a href="#${to}">${text}</a>`;
   const items: [string, string, boolean?][] = [
-    ["Contant", formatMoney(me.cash), true], ["Bank", formatMoney(me.bank), true], ["Rang", `${rank.name} <span class="mist">${rank.percent}%</span>`, true],
-    ["Gezondheid", `${Number(me.health)}%`], ["Power", formatNumber(me.power)], ["Kogels", formatNumber(me.bullets)], ["Land", esc(me.country)], ["Misdaad", timer(until(s, me, now, "crime")), true],
+    ["Contant", go("bank", formatMoney(me.cash)), true], ["Bank", go("bank", formatMoney(me.bank)), true], ["Rang", go("rangen", `${rank.name} <span class="mist">${rank.percent}%</span>`), true],
+    ["Gezondheid", go("veiligheid", `${Number(me.health)}%`)], ["Power", go("powerlijst", formatNumber(me.power))], ["Kogels", go("kogels", formatNumber(me.bullets))], ["Land", go("reizen", esc(me.country))], ["Misdaad", timer(until(s, me, now, "crime")), true],
   ];
   if (me.jail > now) items.push(["Gevangenis", `<span class="slecht">${timer(me.jail, "Vrij")}</span>`, true]);
   $("#status").innerHTML = items.map(([k, val, w]) => `<div${w ? ' class="w"' : ""}><dt>${k}</dt><dd>${val}</dd></div>`).join("");
@@ -997,6 +1339,13 @@ function skip(s: State, now: number, hours: number) {
     d.ends -= ms;
     if (d.found) d.found -= ms;
   }
+  for (const f of s.families) {
+    f.since -= ms;
+    f.newUntil -= ms;
+    f.crusherHour -= hours;
+  }
+  for (const w of s.war) w.at -= ms;
+  s.familyHour -= hours;
   s.factory.round = s.police.round = 0;
   s.prices.hour = 0;
   s.tick -= ms;
@@ -1036,6 +1385,13 @@ function ownerTool(s: State, me: P, now: number, tool: string): Result {
     case "power":
       me.power += 5_000;
       return ["goed", "5.000 power erbij."];
+    case "family": {
+      const f = familyOf(s, me.name);
+      if (!f) return no("Je zit niet in een familie.");
+      f.bank += 5_000_000n;
+      s.created += 5_000_000n;
+      return ["goed", "$5.000.000 op de familiebank."];
+    }
     case "vulnerable":
       me.newcomerUntil = me.protectedUntil = me.hiddenUntil = 0;
       return ["goed", "Al je bescherming is weg."];
@@ -1077,6 +1433,19 @@ document.addEventListener("click", (e) => {
       case "range": return practice(s, me, now);
       case "police": return shootPolice(s, me, now);
       case "heal": case "protect": case "hide": case "comeOut": case "home": case "guard": case "buyOff": case "reveal": return safety(s, me, now, action, id);
+      case "crush": return crush(s, me, now, Number(id));
+      case "familyApply": {
+        const f = familyByName(s, id);
+        if (!f || familyOf(s, me.name)) return no("Je zit al in een familie.");
+        const [tone, text] = join(f, me.name);
+        return tone === "goed" ? ["goed", `${f.name} heeft je aangenomen.`] : [tone, text];
+      }
+      case "familyAccept": return manage(s, me, "accept", id, "");
+      case "familyReject": return manage(s, me, "reject", id, "");
+      case "familyKick": return manage(s, me, "kick", id, "");
+      case "familyLeave": return manage(s, me, "leave", "", "");
+      case "familyDisband": return manage(s, me, "disband", "", "");
+      case "familyBuild": return construct(s, me, id, Number($<HTMLInputElement>(`#b-${id}`).value.trim()));
       case "owner": return ownerTool(s, me, now, id);
       default: return no("Onbekende actie.");
     }
@@ -1085,6 +1454,7 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("change", (e) => {
   const box = e.target as HTMLInputElement;
+  if (box.dataset.role) act((s, me) => manage(s, me, "role", box.dataset.role!, box.value));
   const id = box.dataset.owner as "on" | "noWait" | "always" | undefined;
   if (!id) return;
   act((s) => {
@@ -1157,6 +1527,32 @@ document.addEventListener("submit", (e) => {
       if (name && (!heir || heir === me)) return no("Deze speler bestaat niet.");
       me.heir = heir?.name ?? "";
       return ["goed", heir ? `${heir.name} staat in je testament.` : "Je testament is leeg."];
+    });
+  }
+  if (form.id === "f-nieuw") act((s, me, now) => foundFamily(s, me, now, value("#fnaam")));
+  if (form.id === "f-stort") act((s, me, now) => deposit(s, me, now, parseAmount(value("#fstort"))));
+  if (form.id === "f-aanval") act((s, me, now) => attackFamily(s, me, now, value("#fdoel"), whole("#fkogels")));
+  if (form.id === "f-betaal") {
+    act((s, me, now) => {
+      const f = withRight(s, me, "payout");
+      const amount = parseAmount(value("#fbetaal"));
+      const to = byName(s, value("#flid"));
+      if (isResult(f)) return f;
+      if (!amount || !to || familyOf(s, to.name) !== f) return no("Vul een heel bedrag in, hoger dan nul.");
+      if (f.bank < amount) return no("Er staat niet genoeg op de familiebank.");
+      f.bank -= amount;
+      toMember(s, to, now, "Van familiebank", amount);
+      return ["goed", `${formatMoney(amount)} uitbetaald aan ${to.name}.`];
+    });
+  }
+  if (form.id === "f-loon") {
+    act((s, me) => {
+      const f = withRight(s, me, "wage");
+      const amount = value("#floon").trim() === "0" ? 0n : parseAmount(value("#floon"));
+      if (isResult(f)) return f;
+      if (amount === null || amount > FAMILY.maxWagePerShare) return no(`Kies een bedrag van $0 tot en met ${formatMoney(FAMILY.maxWagePerShare)}.`);
+      f.wage = amount;
+      return ["goed", `Het uurloon is nu ${formatMoney(amount)} per aandeel.`];
     });
   }
   if (form.id === "ramen") {
@@ -1257,7 +1653,7 @@ setInterval(() => {
     save();
     if (["hoofdkwartier", "gevangenis", "spelers"].includes(view())) redraw = true;
   }
-  if (redraw && !typing && !["bank", "data", "owner", "smokkelen", "moord", "premies", "veiligheid"].includes(view())) draw();
+  if (redraw && !typing && !["bank", "data", "owner", "smokkelen", "moord", "premies", "veiligheid", "speler", "familie", "familiebank", "familiebouwen", "familieoorlog", "families", "winkel"].includes(view())) draw();
 }, 500);
 
 $("#intro").textContent = `Je begint als ${RANKS[0].name} met ${formatMoney(START.cash)} op zak. Pleeg misdaden, zet je geld veilig en werk je op tot ${RANKS.at(-1)!.name}.`;

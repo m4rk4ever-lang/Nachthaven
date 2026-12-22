@@ -2,13 +2,16 @@ import { PLAYER_TYPES } from "@/config/balance";
 import type { Player } from "@/generated/prisma/client";
 import { formatDate, formatNumber } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
+import { membershipOf } from "@/server/family";
 import { Panel } from "./ui";
 
-export function ProfileCard({ player }: { player: Player }) {
+export async function ProfileCard({ player }: { player: Player }) {
+  const membership = await membershipOf(player.id);
   const facts = [
     ["Rang", rankProgress(player.rankPoints).name],
     ["Type", PLAYER_TYPES[player.type].name + (player.isBot ? " (computerspeler)" : "")],
     ["Power", formatNumber(player.power)],
+    ["Familie", membership?.family.name ?? "Geen"],
     ["Moordpunten", formatNumber(player.murderPoints)],
     ["Keer gestorven", formatNumber(player.deaths)],
     ["Speelt sinds", formatDate(player.createdAt)],

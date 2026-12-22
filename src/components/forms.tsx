@@ -1,16 +1,22 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { FormState } from "@/app/actions";
 
 type Action = (state: FormState, form: FormData) => Promise<FormState>;
 
-export function Notice({ state }: { state: FormState }) {
-  if (!state?.message) return null;
+export function Notice({ state, toast }: { state: FormState; toast?: boolean }) {
+  const [hidden, setHidden] = useState<FormState>(null);
+  useEffect(() => {
+    if (!toast || !state) return;
+    const timer = setTimeout(() => setHidden(state), 7_000);
+    return () => clearTimeout(timer);
+  }, [state, toast]);
+  if (!state?.message || (toast && hidden === state)) return null;
   const tone = { goed: "border-goed text-goed", slecht: "border-slecht text-slecht", neutraal: "border-mist text-tekst" };
   return (
-    <p role="status" className={`sticky top-40 z-[5] border-l-2 bg-staal shadow-lg shadow-black/40 md:top-[72px] px-3 py-2 ${tone[state.tone]}`}>
+    <p role="status" className={`border-l-2 bg-staal px-4 py-3 ${tone[state.tone]} ${toast ? "pointer-events-none fixed inset-x-4 bottom-4 z-20 rounded-r shadow-xl shadow-black/50 md:right-8 md:left-56" : ""}`}>
       {state.message}
     </p>
   );
@@ -21,7 +27,10 @@ export function ActionForm({
   action,
   children,
   className = "grid gap-4",
+  toast = true,
 }: {
+  /** Melding onderin beeld. Uit bij losse formulieren zoals inloggen. */
+  toast?: boolean;
   action: Action;
   children: React.ReactNode;
   className?: string;
@@ -29,7 +38,7 @@ export function ActionForm({
   const [state, dispatch] = useActionState(action, null);
   return (
     <form action={dispatch} className={className}>
-      <Notice state={state} />
+      <Notice state={state} toast={toast} />
       {children}
     </form>
   );

@@ -26,6 +26,7 @@ enum AccountKind {
   CASH
   BANK
   SYSTEM
+  FAMILY
 }
 
 enum EmailTokenKind {
@@ -123,6 +124,9 @@ model Player {
   bountiesPlaced    Bounty[]          @relation("placer")
   bountiesOnMe      Bounty[]          @relation("bountyTarget")
   reveals           BountyReveal[]
+  membership        FamilyMember?
+  applications      FamilyApplication[]
+  familyPosts       FamilyPost[]
   cars              Car[]
   items             Item[]
   pimp              PimpState?
@@ -147,11 +151,13 @@ model Player {
 model Account {
   id       String      @id @default(uuid()) @db.Uuid
   playerId String?     @db.Uuid
+  familyId String?     @unique @db.Uuid
   kind     AccountKind
   code     String?     @unique
   balance  BigInt      @default(0)
 
   player  Player?       @relation(fields: [playerId], references: [id])
+  family  Family?       @relation(fields: [familyId], references: [id])
   entries LedgerEntry[]
 
   @@unique([playerId, kind])
@@ -380,6 +386,101 @@ model PoliceRound {
   killed  Int      @default(0)
 
   @@id([roundAt, country])
+}
+
+enum FamilyRole {
+  OWNER
+  LEADER
+  MANAGER
+  RECRUITER
+  MEMBER
+}
+
+model Family {
+  id             String    @id @default(uuid()) @db.Uuid
+  name           String
+  /// Leeg zodra de familie is gevallen of opgeheven: de naam is dan weer vrij.
+  nameKey        String?   @unique
+  bio            String    @default("")
+  isBot          Boolean   @default(false)
+  createdAt      DateTime  @db.Timestamptz(3)
+  newUntil       DateTime? @db.Timestamptz(3)
+  endedAt        DateTime? @db.Timestamptz(3)
+  houses         Int
+  walls          Int
+  shares         Int
+  labs           Int       @default(0)
+  coffeeshops    Int       @default(0)
+  crusher        Int       @default(0)
+  energy         Int
+  wagePerShare   BigInt    @default(0)
+  /// Laatste uur waarin is uitbetaald, of waarom niet.
+  lastHour       String    @default("")
+  crusherHour    DateTime? @db.Timestamptz(3)
+  crusherUsed    Int       @default(0)
+
+  account      Account?
+  members      FamilyMember[]
+  applications FamilyApplication[]
+  posts        FamilyPost[]
+  attacks      FamilyAttack[]      @relation("attacker")
+  defenses     FamilyAttack[]      @relation("defender")
+
+  @@index([endedAt])
+}
+
+model FamilyMember {
+  playerId String     @id @db.Uuid
+  familyId String     @db.Uuid
+  role     FamilyRole @default(MEMBER)
+  joinedAt DateTime   @db.Timestamptz(3)
+  player   Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  family   Family     @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+}
+
+model FamilyApplication {
+  playerId  String   @db.Uuid
+  familyId  String   @db.Uuid
+  createdAt DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  family    Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, familyId])
+  @@index([familyId])
+}
+
+/// Intern forum. Een bericht zonder topicId is een onderwerp.
+model FamilyPost {
+  id        String       @id @default(uuid()) @db.Uuid
+  familyId  String       @db.Uuid
+  authorId  String       @db.Uuid
+  topicId   String?      @db.Uuid
+  title     String       @default("")
+  body      String
+  createdAt DateTime     @db.Timestamptz(3)
+  family    Family       @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  author    Player       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  topic     FamilyPost?  @relation("replies", fields: [topicId], references: [id], onDelete: Cascade)
+  replies   FamilyPost[] @relation("replies")
+
+  @@index([familyId, topicId, createdAt(sort: Desc)])
+}
+
+model FamilyAttack {
+  id         BigInt   @id @default(autoincrement())
+  attackerId String   @db.Uuid
+  defenderId String   @db.Uuid
+  playerName String
+  bullets    Int
+  damage     String
+  fallen     Boolean  @default(false)
+  createdAt  DateTime @db.Timestamptz(3)
+  attacker   Family   @relation("attacker", fields: [attackerId], references: [id], onDelete: Cascade)
+  defender   Family   @relation("defender", fields: [defenderId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
 }
 
 /// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.

@@ -8,11 +8,12 @@ export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL",
   "PUT_ZIEKENHUIS", "PUT_WONING", "PUT_KOGELS", "PUT_BESCHERMING", "PUT_DETECTIVE", "PUT_DOOD", "BRON_POLITIE",
   // Premies staan hier in bewaring tot ze worden uitbetaald of afgekocht.
   "KLUIS_PREMIE", "PUT_PREMIE",
+  "PUT_FAMILIE", "PUT_ENERGIE", "PUT_OORLOG", "BRON_FAMILIE",
   "BRON_OWNER", "PUT_OWNER",
 ] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];
 
-export type AccountRef = { playerId: string; kind: "CASH" | "BANK" } | { system: SystemAccount };
+export type AccountRef = { playerId: string; kind: "CASH" | "BANK" } | { familyId: string } | { system: SystemAccount };
 
 export interface Posting {
   account: AccountRef;
@@ -60,9 +61,10 @@ export async function post(
   if (postings.some((p) => p.amount === 0n)) throw new Error(`Boeking ${reason} bevat een nulbedrag`);
 
   const playerIds = [...new Set(postings.flatMap((p) => ("playerId" in p.account ? [p.account.playerId] : [])))];
-  const rows = await tx.$queryRaw<{ id: string; playerId: string; kind: string; balance: bigint }[]>`
-    SELECT "id", "playerId", "kind"::text AS "kind", "balance" FROM "Account"
-    WHERE "playerId" = ANY(${playerIds}::uuid[]) ORDER BY "id" FOR UPDATE`;
+  const familyIds = [...new Set(postings.flatMap((p) => ("familyId" in p.account ? [p.account.familyId] : [])))];
+  const rows = await tx.$queryRaw<{ id: string; playerId: string | null; familyId: string | null; kind: string; balance: bigint }[]>`
+    SELECT "id", "playerId", "familyId", "kind"::text AS "kind", "balance" FROM "Account"
+    WHERE "playerId" = ANY(${playerIds}::uuid[]) OR "familyId" = ANY(${familyIds}::uuid[]) ORDER BY "id" FOR UPDATE`;
 
   const entries: { accountId: string; amount: bigint; balanceAfter: bigint | null }[] = [];
   const changed = new Map<string, bigint>();
@@ -73,10 +75,11 @@ export async function post(
       entries.push({ accountId, amount, balanceAfter: null });
       continue;
     }
-    const row = rows.find((r) => r.playerId === account.playerId && r.kind === account.kind);
+    const row = rows.find((r) => ("familyId" in account ? r.familyId === account.familyId : r.playerId === account.playerId && r.kind === account.kind));
     if (!row) throw new Error("Rekening bestaat niet");
     const balance = row.balance + amount;
     if (balance < 0n) {
+      if ("familyId" in account) throw new GameError("Er staat niet genoeg op de familiebank.");
       throw new GameError(account.kind === "CASH" ? "Je hebt niet genoeg contant geld." : "Er staat niet genoeg op je bank.");
     }
     row.balance = balance;

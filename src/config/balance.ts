@@ -71,6 +71,7 @@ export const COOLDOWNS = {
   highwayRobbery: { name: "Snelwegoverval", seconds: 3 * HOUR, phase: 5 },
   organizedCrime: { name: "Georganiseerde misdaad", seconds: 12 * HOUR, phase: 5 },
   attack: { name: "Attack", seconds: 10 * MINUTE, phase: 3 }, // [START]
+  familyWar: { name: "Familie aanvallen", seconds: HOUR, phase: 4 }, // [START]
   range: { name: "Schietbaan", seconds: 10 * MINUTE, phase: 3 }, // [START]
   hide: { name: "Onderduiken", seconds: 12 * HOUR, phase: 3 }, // [START]
   travel: { name: "Reizen", seconds: 75 * MINUTE, phase: 2 },
@@ -192,10 +193,10 @@ export const PIMP = {
   streetIncome: 15n,
   windowIncome: 40n,
   windowCost: 20n,
-  startPerAction: 5, // [START] groeit met 1 per 5 pogingen tot maxPerAction
-  attemptsPerExtra: 5, // [START]
-  /** [START] Maximum per rang, anders groeit het inkomen onbeperkt. */
-  maxPerRank: 50,
+  /** [START] Hoogste aantal per keer bij de laagste rang. Groeit per rang tot maxPerAction bij Godfather. */
+  startPerAction: 5,
+  /** [START] Maximum per rang, van Empty-Suit tot Godfather. Anders groeit het inkomen onbeperkt. */
+  maxPerRank: [50, 100, 200, 350, 550, 800, 1_100, 1_500, 2_000, 3_000, 4_200, 6_000, 8_500, 12_000, 16_000],
   /** [START] Zoveel uur inkomen blijft staan als je niet ophaalt. */
   maxHours: 24,
   rankPoints: 2, // [START]
@@ -279,11 +280,11 @@ export const GUARDS = { max: 10, price: 20_000n, factorBp: 1_500 } as const; // 
 
 export const HOSPITAL = { pricePerPoint: 100n } as const; // [START]
 
-export const FACTORY = { perRound: 100, maxStock: 5_000, price: 25n } as const; // [START] per land
+export const FACTORY = { perRound: 400, maxStock: 20_000, price: 25n } as const; // [START] per land
 
 export const POLICE = {
   roundSeconds: 15 * MINUTE,
-  agents: 5, // [START] per land per ronde, voor alle spelers samen
+  agents: 10, // [START] per land per ronde, voor alle spelers samen
   bullets: 20, // [START]
   chanceBp: 4_000, // [START] plus de helft van je moordervaring
   reward: { min: 2_000n, max: 8_000n }, // [START]
@@ -293,6 +294,71 @@ export const POLICE = {
 } as const;
 
 export const BOUNTY = { min: 10_000n, anonymousExtraBp: 2_500, buyOffTimes: 2n, revealTimes: 3n } as const; // min is [START]
+
+/** Rollen in een familie, van hoog naar laag. */
+export const FAMILY_ROLES = ["OWNER", "LEADER", "MANAGER", "RECRUITER", "MEMBER"] as const;
+export type FamilyRoleId = (typeof FAMILY_ROLES)[number];
+export const FAMILY_ROLE_NAMES: Record<FamilyRoleId, string> = { OWNER: "Owner", LEADER: "Leader", MANAGER: "Manager", RECRUITER: "Recruiter", MEMBER: "Lid" };
+
+/** Rechten per rol. Elk lid mag storten en het forum gebruiken. Rollen geven en verwijderen kan alleen bij wie lager staat. */
+export const FAMILY_RIGHTS = {
+  recruit: { name: "Aannemen", roles: ["OWNER", "LEADER", "MANAGER", "RECRUITER"] },
+  kick: { name: "Verwijderen", roles: ["OWNER", "LEADER", "MANAGER"] },
+  build: { name: "Bouwen en energie", roles: ["OWNER", "LEADER", "MANAGER"] },
+  attack: { name: "Aanvallen", roles: ["OWNER", "LEADER", "MANAGER"] },
+  payout: { name: "Uitbetalen", roles: ["OWNER", "LEADER"] },
+  wage: { name: "Uurloon instellen", roles: ["OWNER", "LEADER"] },
+  roles: { name: "Rollen geven", roles: ["OWNER", "LEADER"] },
+  profile: { name: "Profiel aanpassen", roles: ["OWNER", "LEADER"] },
+  disband: { name: "Opheffen", roles: ["OWNER"] },
+} as const satisfies Record<string, { name: string; roles: readonly FamilyRoleId[] }>;
+export type FamilyRight = keyof typeof FAMILY_RIGHTS;
+
+export const FAMILY = {
+  price: 250_000n, // [START]
+  minRankIndex: 3, // [START] Shoplifter
+  nameMin: 3,
+  nameMax: 24,
+  bioMax: 1_000,
+  /** [START] Waarmee een familie begint. */
+  start: { houses: 1, walls: 5, shares: 0, energy: 100 },
+  membersPerHouse: 5, // [START]
+  newHours: 72, // [START] beschermd tegen oorlog, vervalt als de familie zelf aanvalt
+  /** [START] Uurloon = aandelen x bedrag per aandeel, gelijk verdeeld over de leden. */
+  maxWagePerShare: 5_000n,
+  /** Deel van familiegeld dat contant binnenkomt. De rest gaat naar de bank. */
+  cashShareBp: { POLICE: 0, DEALER: 5_000, SCIENTIST: 10_000 }, // DEALER en SCIENTIST zijn [START]
+  energyPrice: 250n, // [START]
+  maxEnergy: 2_000, // [START]
+  /** [START] Verbruik per uur: basis plus 1 per zoveel gebouwen. Zonder energie geen uurloon en geen inkomsten. */
+  energyBase: 2,
+  buildingsPerEnergy: 5,
+} as const;
+
+/** [START] Prijs per stuk uit de familiebank. `income` per uur. */
+export const BUILDINGS = {
+  houses: { name: "Huis", price: 100_000n, max: 20, income: 0n, text: "Plaats voor 5 leden" },
+  walls: { name: "Muur", price: 25_000n, max: 200, income: 0n, text: "Beschermt al het andere" },
+  shares: { name: "Aandeel", price: 50_000n, max: 100, income: 0n, text: "Bepaalt het uurloon" },
+  labs: { name: "Chemielab", price: 300_000n, max: 20, income: 4_000n, text: "$4.000 per uur" },
+  coffeeshops: { name: "Coffeeshop", price: 120_000n, max: 25, income: 1_500n, text: "$1.500 per uur" },
+  crusher: { name: "Crusher", price: 400_000n, max: 5, income: 0n, text: "Crusht 10 auto's per uur" },
+} as const;
+export type BuildingId = keyof typeof BUILDINGS;
+
+export const CRUSHER = { carsPerLevel: 10, /** Waarde in dollars per kogel. */ valuePerBullet: 30n } as const; // [START]
+
+export const FAMILY_WAR = {
+  /** Volgorde waarin een aanval schade doet, met kogels per eenheid. Uit de opdracht: alles op = gevallen. */
+  order: ["walls", "houses", "shares", "energy"],
+  bulletsPer: { walls: 250, houses: 1_500, shares: 500, energy: 10 }, // [START]
+  minBullets: 250, // [START]
+  /** Deel van de familiebank dat de winnaar krijgt. De rest verdwijnt. */
+  winnerShareBp: 5_000, // [START]
+  rankPoints: 10, // [START]
+} as const;
+
+export const FAMILY_FORUM = { titleMax: 80, bodyMax: 2_000 } as const;
 
 export const BANK = {
   /** Grootste bedrag per opdracht. Ruim binnen BIGINT. */
@@ -331,6 +397,16 @@ export const RATE_LIMITS = {
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 
+const BOT_FIRST = [
+  "Arie", "Bennie", "Carlo", "Dries", "Evert", "Frenkie", "Gijs", "Hennie", "Ivo", "Joop", "Karel", "Loes", "Manus", "Nel", "Otto", "Piet",
+  "Quinten", "Ria", "Sien", "Teun", "Ursula", "Vera", "Wout", "Xander", "Yvonne", "Zeger", "Brigitta", "Donny", "Fenna", "Guus", "Hilda", "Jelle",
+];
+const BOT_LAST = [
+  "Anker", "Bajes", "Centen", "Dolk", "Eelt", "Fuik", "Goud", "Haak", "IJzer", "Jas", "Kade", "Lont", "Mist", "Nacht", "Oester", "Pakhuis", "Roest", "Sluis", "Touw", "Vonk",
+];
+/** 160 vaste combinaties, zoals Arie_Anker. Altijd dezelfde, dus bots houden hun naam. */
+const BOT_EXTRA = Array.from({ length: 160 }, (_, i) => `${BOT_FIRST[i % 32]}_${BOT_LAST[((i % 32) * 7 + Math.floor(i / 32) * 3) % 20]}`);
+
 /** Computerspelers. Ze spelen via dezelfde regels als echte spelers. */
 export const BOTS = {
   /** Elke ronde van de worker (15 s) doet een bot met kans 1 op `oneIn` iets. */
@@ -339,6 +415,12 @@ export const BOTS = {
   transferOneIn: 25, // [START]
   /** Zeldzaam, anders komt geen bot hogerop. */
   murderOneIn: 25, // [START]
+  /** [START] Families van bots, elk met `perFamily` leden. De andere bots spelen alleen. */
+  families: [
+    "De Kadebroeders", "Huis Noorderkade", "De Zwarte Zwanen", "Clan van de Sluis", "De Vijf Bruggen",
+    "Familie Vonk", "De Nachtploeg", "Huis Pakhuis Zuid", "De IJzeren Hand", "Clan Oosterdok",
+  ],
+  perFamily: 12,
   /** Een naam erbij is een bot erbij. */
   names: [
     "Rooie_Sjaak", "Tante_Bep", "KadeKees", "Lange_Leo", "Nachtuil", "DeSlager", "Mickey_M", "Zwarte_Riet",
@@ -346,6 +428,7 @@ export const BOTS = {
     "Koude_Kees", "Madame_Zee", "Gouden_Ko", "Spijker", "Oom_Toon", "Viktor_K", "Scheepje", "DeNotaris",
     "Luie_Lou", "Mira_Mes", "Kleine_Cor", "Jimmy_Zes", "RattenRob", "Bella_B", "Schele_Hans", "Tik_Tak",
     "DeBoekhouder", "Natte_Nico", "Sigaren_Sam", "Dolle_Dirk", "Rosa_Rook", "Mank_Mo", "BlauweBram", "Zus_Zwart",
+    ...BOT_EXTRA,
   ],
 } as const;
 
@@ -353,6 +436,7 @@ export const BOTS = {
 export const JOBS = {
   referralRewards: 5 * MINUTE,
   economySnapshot: HOUR,
+  families: HOUR,
   bulletFactory: 5 * MINUTE,
   cleanup: 24 * HOUR,
 } as const;

@@ -7,8 +7,10 @@ import { ActionForm, Submit } from "@/components/forms";
 import { Art, PageTitle, Panel } from "@/components/ui";
 import { CAR_THEFT } from "@/config/balance";
 import { carModel, repairPrice, sellPrice } from "@/game/cars";
-import { formatMoney } from "@/game/format";
+import { bulletsForCar } from "@/game/family";
+import { formatMoney, formatNumber } from "@/game/format";
 import { db } from "@/server/db";
+import { membershipOf } from "@/server/family";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
 
@@ -20,6 +22,7 @@ export default async function Garage() {
     getOverview(player.id),
     db.car.findMany({ where: { playerId: player.id }, orderBy: { createdAt: "desc" } }),
   ]);
+  const crusher = (await membershipOf(player.id))?.family.crusher ?? 0;
   return (
     <>
       <PageTitle scene="garage" title="Garage">
@@ -59,6 +62,11 @@ export default async function Garage() {
                     <Submit name="do" value={`sellCar:${car.id}`} disabled={off}>
                       Verkopen {formatMoney(sellPrice(model.price, car.damage))}
                     </Submit>
+                    {crusher > 0 && (
+                      <Submit name="do" value={`crush:${car.id}`} quiet disabled={!!o.jail}>
+                        Crushen, {formatNumber(bulletsForCar(model.price, car.damage))} kogels
+                      </Submit>
+                    )}
                     {car.damage > 0 && (
                       <Submit name="do" value={`repairCar:${car.id}`} quiet disabled={off}>
                         Repareren {formatMoney(repairPrice(model.price, car.damage))}

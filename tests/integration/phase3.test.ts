@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FACTORY, POLICE } from "@/config/balance";
 import { buyOffBounty, openBounties, placeBounty, revealBounty } from "@/server/bounty";
 import { buyItem } from "@/server/cars";
 import { attack, buyBullets, detectiveReports, hireDetective, murder, practice, shootPolice } from "@/server/combat";
@@ -194,19 +195,19 @@ it("kogelfabriek: produceert per ronde, verkoopt nooit meer dan de voorraad", as
   await runDueJobs(ctx);
   forward(600);
   await runDueJobs(ctx); // haalt twee rondes in
-  expect((await db.bulletFactory.findUniqueOrThrow({ where: { country: "Nederland" } })).stock).toBe(300);
-  expect(await succeeded(Array.from({ length: 10 }, () => buyBullets(ctx, { playerId: a, amount: "70", key: key() })))).toBe(4);
-  expect((await get(a)).bullets).toBe(280);
+  expect((await db.bulletFactory.findUniqueOrThrow({ where: { country: "Nederland" } })).stock).toBe(3 * FACTORY.perRound);
+  expect(await succeeded(Array.from({ length: 10 }, () => buyBullets(ctx, { playerId: a, amount: "280", key: key() })))).toBe(4);
+  expect((await get(a)).bullets).toBe(4 * 280);
   await practice(ctx, { playerId: a, key: key() });
-  expect(await get(a)).toMatchObject({ bullets: 270, murderBp: 100 });
+  expect(await get(a)).toMatchObject({ bullets: 1_110, murderBp: 100 });
 });
 
-it("politie: 5 agenten per kwartier voor iedereen samen", async () => {
+it("politie: vast aantal agenten per kwartier voor iedereen samen", async () => {
   const { ctx, forward } = testCtx("win");
   const { a, b } = await pair(ctx);
   await db.player.updateMany({ data: { bullets: 1_000 } });
   const go = (id: string) => shootPolice(ctx, { playerId: id, key: key() });
-  expect(await succeeded(Array.from({ length: 12 }, (_, i) => go(i % 2 ? a : b)))).toBe(5);
+  expect(await succeeded(Array.from({ length: 16 }, (_, i) => go(i % 2 ? a : b)))).toBe(POLICE.agents);
   await expect(go(a)).rejects.toThrow("geen agenten");
   forward(900);
   await expect(go(a)).resolves.toMatchObject({ tone: "goed" });

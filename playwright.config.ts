@@ -22,6 +22,8 @@ export default defineConfig({
       DATABASE_URL: TEST_DB,
       APP_SECRET: "alleen-voor-tests-alleen-voor-tests",
       APP_URL: `http://localhost:${PORT}`,
+      // Elke test heeft een eigen adres, zodat de rate limit op registreren niet meetelt.
+      TRUST_PROXY: "true",
       MAIL_OUTBOX_DIR: ".mail/e2e",
     },
   },

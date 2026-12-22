@@ -17,6 +17,10 @@ import { buyCar, buyItem, handleCar, stealCar } from "@/server/cars";
 import { attack, buyBullets, hireDetective, murder, practice, shootPolice } from "@/server/combat";
 import { liveCtx } from "@/server/context";
 import { commitCrime } from "@/server/crime";
+import {
+  applyToFamily, attackFamily, build, crushCar, depositToFamily, disbandFamily, foundFamily, handleApplication, leaveFamily, manageMember, payMember, postOnForum, setFamilyBio, setWage,
+} from "@/server/family";
+import type { FamilyRoleId } from "@/config/balance";
 import { GameError } from "@/server/errors";
 import { helpPrisoner } from "@/server/jail";
 import { useOwnerTool } from "@/server/owner";
@@ -183,6 +187,22 @@ export async function playAction(_: FormState, form: FormData): Promise<FormStat
       case "bounty": return placeBounty(liveCtx, { ...base, targetName: text(form, "target"), amount: text(form, "amount"), anonymous: form.get("anonymous") === "on" });
       case "buyOff": return buyOffBounty(liveCtx, { ...base, id });
       case "reveal": return revealBounty(liveCtx, { ...base, id });
+      case "familyFound": return foundFamily(liveCtx, { ...base, name: text(form, "name") });
+      case "familyApply": return applyToFamily(liveCtx, { ...base, name: id });
+      case "familyAccept": return handleApplication(liveCtx, { ...base, id, accept: true });
+      case "familyReject": return handleApplication(liveCtx, { ...base, id, accept: false });
+      case "familyKick": return manageMember(liveCtx, { ...base, id, what: "kick" });
+      case "familyRole": return manageMember(liveCtx, { ...base, id, what: text(form, `role-${id}`) as FamilyRoleId });
+      case "familyLeave": return leaveFamily(liveCtx, base);
+      case "familyDisband": return disbandFamily(liveCtx, base);
+      case "familyDeposit": return depositToFamily(liveCtx, { ...base, name: text(form, "name"), amount: text(form, "amount") });
+      case "familyPay": return payMember(liveCtx, { ...base, name: text(form, "name"), amount: text(form, "amount") });
+      case "familyBuild": return build(liveCtx, { ...base, what: id, amount: text(form, `amount-${id}`) });
+      case "familyWage": return setWage(liveCtx, { ...base, amount: text(form, "amount") });
+      case "familyBio": return setFamilyBio(liveCtx, { ...base, bio: text(form, "bio") });
+      case "familyAttack": return attackFamily(liveCtx, { ...base, name: text(form, "name"), bullets: text(form, "bullets") });
+      case "familyPost": return postOnForum(liveCtx, { ...base, topicId: id, title: text(form, "title"), body: text(form, "body") });
+      case "crush": return crushCar(liveCtx, { ...base, carId: id });
       case "owner": return useOwnerTool(liveCtx, { ...base, user, tool: id, value: text(form, "value") });
       default: throw new GameError("Onbekende actie.");
     }

@@ -11,7 +11,7 @@ export default async function Reset({ searchParams }: { searchParams: Promise<{ 
   return (
     <>
       <PageTitle title="Nieuw wachtwoord">Je wordt daarna op alle apparaten uitgelogd.</PageTitle>
-      <ActionForm action={resetAction} className="grid gap-5">
+      <ActionForm toast={false} action={resetAction} className="grid gap-5">
         <input type="hidden" name="token" value={token} />
         <Field
           label="Nieuw wachtwoord"

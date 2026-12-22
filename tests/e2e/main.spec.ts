@@ -15,6 +15,8 @@ const mailLink = async (name: string, path: string) => {
 };
 
 async function register(page: Page, name: string, query = "") {
+  const part = () => Math.floor(Math.random() * 250) + 1;
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
   await page.goto(`/registreren${query}`);
   await page.getByLabel("Spelersnaam").fill(name);
   await page.getByLabel("E-mailadres").fill(`${name}@example.test`);
@@ -175,5 +177,20 @@ test("fase 3: wapen kopen, powerlijst en veiligheid", async ({ page, browser }) 
   for (const path of ["/moord", "/premies", "/politie", "/kogels", "/veiligheid"]) {
     expect((await page.goto(path))!.status()).toBe(200);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
+});
+
+test("fase 4: menu met tabbladen, families en aanmelden", async ({ page, isMobile }) => {
+  await register(page, unique("vier"));
+  if (isMobile) await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("navigation", { name: "Hoofdmenu" }).getByRole("link", { name: "Familie" }).click();
+  await expect(page.getByText("Je zit nog niet in een familie.")).toBeVisible();
+  await page.getByRole("navigation", { name: "Familie" }).getByRole("link", { name: "Alle families" }).click();
+  await page.getByLabel("Naam").fill("De Testers");
+  await page.getByRole("button", { name: "Oprichten" }).click();
+  await expect(page.getByRole("status")).toContainText("minimaal Shoplifter");
+  for (const path of ["/familie-bank", "/familie-bouwen", "/familie-oorlog", "/familie-forum"]) {
+    expect((await page.goto(path))!.status()).toBe(200);
+    await expect(page.getByText("Je zit nog niet in een familie.")).toBeVisible();
   }
 });

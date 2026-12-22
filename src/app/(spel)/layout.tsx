@@ -1,6 +1,6 @@
 import { resendVerificationAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
-import { Menu } from "@/components/menu";
+import { Menu, SectionTabs } from "@/components/menu";
 import { StatusBar } from "@/components/status-bar";
 import { ownerAllowed } from "@/server/owner";
 import { getOverview } from "@/server/overview";
@@ -13,9 +13,10 @@ export default async function GameLayout({ children }: { children: React.ReactNo
     <div className="min-h-dvh md:flex">
       <Menu owner={ownerAllowed(user)} />
       <div className="min-w-0 flex-1">
-        <div className="sticky top-0 z-10 border-b border-lijn bg-kade">
+        <div className="border-b border-lijn bg-kade md:sticky md:top-0 md:z-10">
           <StatusBar overview={overview} />
         </div>
+        <SectionTabs />
         <main className="mx-auto max-w-4xl px-4 py-6 md:px-8 md:py-8">{children}</main>
         {!user.emailVerifiedAt && (
           <aside className="mx-auto max-w-4xl px-4 pb-8 md:px-8">

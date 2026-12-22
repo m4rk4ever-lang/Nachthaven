@@ -28,8 +28,8 @@ it("pimpen: $15 op straat, $40 min $20 achter het raam, per heel uur", () => {
   expect(pimpIncome(10, 5, 0, H - 1)).toEqual({ income: 0n, cost: 0n, settledAt: 0 });
   expect(pimpIncome(10, 5, 0, 2.5 * H)).toEqual({ income: 700n, cost: 200n, settledAt: 2 * H });
   expect(pimpIncome(1, 0, 0, 100 * H)).toMatchObject({ income: 360n, settledAt: 100 * H });
-  expect(pimpPerAction(0)).toBe(5);
-  expect(pimpPerAction(10_000)).toBe(40);
+  expect(pimpPerAction(0)).toEqual({ min: 3, max: 5 });
+  expect(pimpPerAction(23_000)).toEqual({ min: 20, max: 40 });
 });
 
 it("meenemen: limiet per rang, over alle soorten samen", () => {

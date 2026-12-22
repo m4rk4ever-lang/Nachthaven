@@ -16,7 +16,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
   return (
     <>
       <PageTitle title="Account maken">Je speelt meteen. Je e-mailadres bevestigen kan later.</PageTitle>
-      <ActionForm action={registerAction} className="grid gap-5">
+      <ActionForm toast={false} action={registerAction} className="grid gap-5">
         <Field
           label="Spelersnaam"
           name="name"

@@ -12,7 +12,7 @@ export default async function Verify({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <PageTitle title="E-mailadres bevestigen" />
-      <ActionForm action={verifyAction}>
+      <ActionForm toast={false} action={verifyAction}>
         <input type="hidden" name="token" value={token} />
         <Submit>Bevestigen</Submit>
       </ActionForm>

@@ -42,10 +42,10 @@ label{display:grid;gap:6px;font-weight:500}form{display:grid;gap:16px}a{color:va
 #menu nav{display:flex;overflow-x:auto;padding:0 8px 8px;gap:2px}
 #menu a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 10px;border-radius:4px;color:inherit;text-decoration:none}
 #menu a:hover,#menu a[aria-current]{background:var(--staal)}#menu a[aria-current]{color:var(--lamp);font-weight:600}
-#status{position:sticky;top:0;z-index:2;background:var(--kade);border-bottom:1px solid var(--lijn);padding:10px 16px;font-size:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px 16px}
+#status{background:var(--kade);border-bottom:1px solid var(--lijn);padding:10px 16px;font-size:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px 16px}
 #status dt{font-size:13px;color:var(--mist)}#status dd{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#status .w{grid-column:span 2}
 main{max-width:900px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:20px}
-@media(min-width:820px){#spel{display:grid;grid-template-columns:208px 1fr}#menu{border:0;border-right:1px solid var(--lijn)}#menu nav{display:grid;position:sticky;top:0;padding:8px}#menu a{min-height:36px}#status{display:flex;gap:32px}main{padding:32px}.twee{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}}
+@media(min-width:820px){#spel{display:grid;grid-template-columns:208px 1fr}#menu{border:0;border-right:1px solid var(--lijn)}#menu nav{display:grid;gap:2px;position:sticky;top:0;padding:8px}#menu a{min-height:44px}#status{display:flex;gap:32px;position:sticky;top:0;z-index:2}#tabs{padding:0 24px}main{padding:32px}.twee{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}}
 @media(max-width:819px){.twee{display:grid;gap:20px}}
 
 .paneel{background:var(--kade);border:1px solid var(--lijn);border-radius:6px;overflow:hidden}.pad{padding:16px}
@@ -62,6 +62,10 @@ main{max-width:900px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:20px}
 input.aantal:not([type=radio]){width:76px}select{font:inherit;color:inherit;width:100%;min-height:44px;padding:0 10px;border:1px solid var(--lijn);border-radius:4px;background:var(--water)}
 .drie{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px}
 #spel>div:last-child{display:flex;flex-direction:column;min-height:100dvh}main{flex:1;width:100%;align-content:start}
+#tabs{display:flex;gap:4px;overflow-x:auto;padding:0 12px;border-bottom:1px solid var(--lijn)}#tabs a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 12px;color:var(--mist);text-decoration:none;border-bottom:2px solid transparent}#tabs a:hover{color:var(--tekst)}#tabs a[aria-current]{color:var(--tekst);font-weight:600;border-color:var(--lamp)}
+.wie{color:inherit;font-weight:600;text-decoration-color:var(--lijn);text-underline-offset:4px}.wie:hover{color:var(--lamp)}#status a{color:inherit;text-decoration:none}#status a:hover{color:var(--lamp)}
+.feiten{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;padding:16px}.feiten dt{font-size:14px;color:var(--mist)}.feiten dd{font-weight:600}
+.stappen{display:grid;gap:8px;padding:14px 16px;border-top:1px solid var(--lijn)}.stappen a{color:inherit}.stapel{display:grid;gap:14px}
 #toast{position:sticky;bottom:76px;z-index:3;padding:0 16px;pointer-events:none}#toast.laag{bottom:0}#toast .melding{max-width:868px;margin:0 auto 12px;background:var(--staal);padding:12px 16px;box-shadow:0 6px 24px #000a;border-radius:0 6px 6px 0}
 .koop{display:grid;gap:8px}.snel{display:flex;gap:6px}.snel button{flex:1;min-height:36px;padding:0}
 #cheats{position:sticky;bottom:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:10px 16px;background:var(--staal);border-top:2px solid var(--lamp)}#cheats button{flex:none}
@@ -87,7 +91,7 @@ tr.jij td{background:var(--staal);color:var(--lamp);font-weight:600}
 </section>
 <section id="spel" hidden>
   <div id="menu"><b>Nachthaven</b><nav aria-label="Hoofdmenu"></nav></div>
-  <div><dl id="status" aria-label="Status"></dl><main></main><div id="toast"></div><div id="cheats" role="toolbar" aria-label="Cheatbalk" hidden></div></div>
+  <div><dl id="status" aria-label="Status"></dl><nav id="tabs" aria-label="Tabbladen" hidden></nav><main></main><div id="toast"></div><div id="cheats" role="toolbar" aria-label="Cheatbalk" hidden></div></div>
 </section>
 <script>
 /*SCRIPT*/

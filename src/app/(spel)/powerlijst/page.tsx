@@ -4,7 +4,7 @@ import { playAction } from "@/app/actions";
 import Link from "next/link";
 import { Countdown } from "@/components/countdown";
 import { ActionForm, Submit } from "@/components/forms";
-import { PageTitle, Panel } from "@/components/ui";
+import { PageTitle, Panel, PlayerLink } from "@/components/ui";
 import { attackChanceBp } from "@/game/combat";
 import { formatChance, formatDateTime, formatMoney, formatNumber } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
@@ -69,7 +69,7 @@ export default async function PowerList() {
                   return (
                     <tr key={p.id} className={mine ? "bg-staal font-semibold text-lamp" : ""}>
                       <td>
-                        <Link href={`/speler/${p.name}`}>{p.name}</Link>
+                        <PlayerLink name={p.name} />
                       </td>
                       <td>{rankProgress(p.rankPoints).name}</td>
                       <td className="text-right">{formatNumber(p.power)}</td>

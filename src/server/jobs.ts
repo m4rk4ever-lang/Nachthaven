@@ -3,6 +3,7 @@ import { dueRounds } from "@/game/rounds";
 import { lockPlayers } from "./action";
 import type { Ctx } from "./context";
 import { db, type Tx } from "./db";
+import { familyHour } from "./family";
 import { post, prepareSystemAccounts } from "./ledger";
 
 interface Job {
@@ -81,6 +82,7 @@ async function cleanup(tx: Tx, roundAt: Date) {
 const ALL: Job[] = [
   { name: "referralRewards", run: referralRewards },
   { name: "economySnapshot", run: economySnapshot },
+  { name: "families", run: familyHour },
   { name: "bulletFactory", run: bulletFactory },
   { name: "cleanup", run: cleanup },
 ];

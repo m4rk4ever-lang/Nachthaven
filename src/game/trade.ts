@@ -12,9 +12,12 @@ export function roomFor(kind: "drink" | "drugs", rankPoints: number, owned: Owne
   return Math.max(0, RANKS[rankIndex(rankPoints)]![kind] - carried);
 }
 
-export const pimpLimit = (rankPoints: number) => (rankIndex(rankPoints) + 1) * PIMP.maxPerRank;
-export const pimpPerAction = (attempts: number) =>
-  Math.min(PIMP.maxPerAction, PIMP.startPerAction + Math.floor(attempts / PIMP.attemptsPerExtra));
+export const pimpLimit = (rankPoints: number) => PIMP.maxPerRank[rankIndex(rankPoints)]!;
+/** Hoe hoger je rang, hoe meer personen per keer. Bij Godfather 20 tot 40. */
+export function pimpPerAction(rankPoints: number) {
+  const max = Math.round(PIMP.startPerAction + ((PIMP.maxPerAction - PIMP.startPerAction) * rankIndex(rankPoints)) / (RANKS.length - 1));
+  return { min: Math.ceil(max / 2), max };
+}
 
 const HOUR = 3_600_000;
 /** Inkomen over hele uren. De rest van het uur blijft staan. */

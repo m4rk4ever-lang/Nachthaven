@@ -19,7 +19,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           <Notice state={{ tone: "goed", message: "Je wachtwoord is gewijzigd. Log opnieuw in." }} />
         </div>
       )}
-      <ActionForm action={loginAction} className="grid gap-5">
+      <ActionForm toast={false} action={loginAction} className="grid gap-5">
         <Field label="E-mailadres" name="email" type="email" required autoComplete="email" />
         <Field label="Wachtwoord" name="password" type="password" required autoComplete="current-password" />
         <Submit>Inloggen</Submit>

@@ -105,13 +105,14 @@ export async function pimp(ctx: Ctx, { playerId, key }: Input): Promise<ActionRe
     const room = pimpLimit(player.rankPoints) - state.street - state.windows;
     if (room <= 0) throw new GameError("Je zit aan het maximum voor je rang.");
     await useCooldown(tx, playerId, "pimp", now);
+    const perAction = pimpPerAction(player.rankPoints);
     const id = { playerId, crimeId: "pimpen" };
-    const stat = await tx.crimeStat.upsert({
+    await tx.crimeStat.upsert({
       where: { playerId_crimeId: id },
       create: { ...id, attempts: 1, successes: 1 },
       update: { attempts: { increment: 1 }, successes: { increment: 1 } },
     });
-    const found = Math.min(room, between(ctx.rng, 1, pimpPerAction(stat.attempts - 1)));
+    const found = Math.min(room, between(ctx.rng, perAction.min, perAction.max));
     await tx.pimpState.update({ where: { playerId }, data: { street: { increment: found } } });
     await tx.player.update({ where: { id: playerId }, data: { rankPoints: { increment: PIMP.rankPoints } } });
     return { tone: "goed", message: `${found} ${found === 1 ? "persoon werkt" : "personen werken"} nu ook voor jou.${paid(state.net)}` };

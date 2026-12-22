@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import { playAction } from "@/app/actions";
 import { ActionForm, Field, Submit } from "@/components/forms";
-import { PageTitle, Panel } from "@/components/ui";
+import { PageTitle, Panel, PlayerLink } from "@/components/ui";
 import { BOUNTY } from "@/config/balance";
 import { formatMoney } from "@/game/format";
 import { openBounties } from "@/server/bounty";
@@ -38,9 +38,9 @@ export default async function Bounties() {
                 <tbody>
                   {bounties.map((b) => (
                     <tr key={b.id} className={b.onMe ? "text-slecht" : ""}>
-                      <td className="font-semibold">{b.onMe ? "Jij" : b.target}</td>
+                      <td className="font-semibold">{b.onMe ? "Jij" : <PlayerLink name={b.target} />}</td>
                       <td className="text-right">{formatMoney(b.amount)}</td>
-                      <td>{b.placer ?? "Anoniem"}</td>
+                      <td>{b.placer ? <PlayerLink name={b.placer} /> : "Anoniem"}</td>
                       <td>
                         <div className="flex justify-end gap-2">
                           {b.onMe && (

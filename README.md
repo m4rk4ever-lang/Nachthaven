@@ -2,7 +2,7 @@
 
 Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, PostgreSQL, Prisma, Tailwind.
 
-**Stand: fase 3.** Account, rangen, grootboek, misdaad en bank. Auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen. Winkel, Attack, detective, moord, premies, politie, ziekenhuis en veiligheid.
+**Stand: fase 4.** Account, rangen, grootboek, misdaad en bank. Auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen. Winkel, Attack, detective, moord, premies, politie, ziekenhuis en veiligheid. Families met rollen, bank, gebouwen, energie, uurloon, oorlog en forum.
 
 ## Zonder installatie spelen (solo)
 
@@ -61,6 +61,7 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 | Map | Inhoud |
 |---|---|
 | `src/config/balance.ts` | **Alle** balanswaarden. `[START]` is een startwaarde om nog vast te stellen |
+| `src/config/menu.ts` | Hoofdmenu en tabbladen |
 | `src/config/site.ts` | Naam van het spel |
 | `src/game/` | Pure spelregels, zonder database |
 | `src/server/` | Grootboek, locking, accounts, periodieke taken |
@@ -79,7 +80,7 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 
 ## Bots
 
-De worker laat 40 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, wapens kopen, aanvallen, politie schieten, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. Bots kunnen echte spelers aanvallen, maar vermoorden alleen elkaar. `Player.isBot` houdt hun data apart, bijvoorbeeld:
+De worker laat 200 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, wapens kopen, aanvallen, politie schieten, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. Ze hebben tien eigen families en nemen iedereen aan die zich meldt. Bots kunnen echte spelers aanvallen, maar vermoorden alleen elkaar en voeren alleen oorlog met andere botfamilies. `Player.isBot` houdt hun data apart, bijvoorbeeld:
 
 ```sql
 SELECT p."isBot", c."crimeId", COUNT(*), AVG(c."success"::int) AS gelukt, SUM(c."reward") AS buit

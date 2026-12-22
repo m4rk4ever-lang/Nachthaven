@@ -66,6 +66,15 @@ export async function useOwnerTool(
       case "power":
         await tx.player.update({ where: { id: playerId }, data: { power: { increment: 5_000 } } });
         return done("5.000 power erbij.");
+      case "family": {
+        const member = await tx.familyMember.findUnique({ where: { playerId } });
+        if (!member) throw new GameError("Je zit niet in een familie.");
+        await post(tx, now, "OWNER", [
+          { account: { system: "BRON_OWNER" }, amount: -5_000_000n },
+          { account: { familyId: member.familyId }, amount: 5_000_000n },
+        ]);
+        return done("$5.000.000 op de familiebank.");
+      }
       case "vulnerable":
         await tx.player.update({ where: { id: playerId }, data: { newcomerUntil: null, protectedUntil: null, hiddenUntil: null } });
         return done("Al je bescherming is weg.");

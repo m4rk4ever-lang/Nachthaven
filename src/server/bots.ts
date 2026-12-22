@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { hash } from "@node-rs/argon2";
-import { BOTS, COUNTRIES, CRIMES, DEFENSES, GOODS, KIDNAPS, TOOLS, WEAPONS } from "@/config/balance";
-import { bulletsNeeded } from "@/game/combat";
+import { BOTS, BUILDINGS, COUNTRIES, CRIMES, DEFENSES, FAMILY_WAR, GOODS, GUARDS, HOMES, KIDNAPS, PROTECTION, TOOLS, WEAPONS } from "@/config/balance";
+import { bulletsNeeded, homeOf } from "@/game/combat";
+import { may } from "@/game/family";
 import { roomFor } from "@/game/trade";
 import { createPlayer } from "./account";
 import { moveBetweenOwnAccounts, transferToPlayer } from "./bank";
+import { lockPlayers } from "./action";
 import { placeBounty } from "./bounty";
 import { attack, buyBullets, murder, practice, shootPolice } from "./combat";
 import type { Ctx } from "./context";
@@ -15,7 +17,8 @@ import { buyItem, handleCar, stealCar } from "./cars";
 import { ownedItems } from "./items";
 import { helpPrisoner } from "./jail";
 import { collectPimpIncome, currentPrices, pimp, smuggle, travel } from "./trade";
-import { heal } from "./safety";
+import { buyHome, buyProtection, heal, hireGuard } from "./safety";
+import { applyToFamily, attackFamily, build, createFamily, depositToFamily, handleApplication } from "./family";
 import { newToken } from "./tokens";
 
 const TYPES = ["POLICE", "DEALER", "SCIENTIST"] as const;
@@ -35,6 +38,33 @@ async function ensureBots(ctx: Ctx): Promise<void> {
       });
       await db.user.update({ where: { id: userId }, data: { emailVerifiedAt: ctx.now() } });
     });
+  }
+}
+
+/** Verdeelt de bots over hun families. Een gevallen familie begint opnieuw met dezelfde bots. */
+async function ensureBotFamilies(ctx: Ctx): Promise<void> {
+  const alive = await db.family.findMany({ where: { isBot: true, endedAt: null }, select: { name: true } });
+  if (alive.length >= BOTS.families.length) return;
+  for (const [i, name] of BOTS.families.entries()) {
+    if (alive.some((f) => f.name === name)) continue;
+    const crew = BOTS.names.slice(i * BOTS.perFamily, (i + 1) * BOTS.perFamily).map((n) => n.toLowerCase());
+    await polite(() =>
+      db.$transaction(async (tx) => {
+        const bots = await tx.player.findMany({ where: { nameKey: { in: crew }, isBot: true, membership: null } });
+        const [owner, ...rest] = bots;
+        if (!owner || (await tx.family.findUnique({ where: { nameKey: name.toLowerCase() } }))) return;
+        await lockPlayers(tx, bots.map((b) => b.id));
+        const now = ctx.now();
+        const family = await createFamily(tx, now, owner.id, name, true);
+        await tx.family.update({
+          where: { id: family.id },
+          data: { houses: 3, walls: 20, shares: 5, coffeeshops: 1, wagePerShare: 200n, bio: "Een familie van computerspelers. Aanmelden mag altijd." },
+        });
+        await tx.familyMember.createMany({
+          data: rest.map((b, n) => ({ playerId: b.id, familyId: family.id, joinedAt: now, role: n === 0 ? ("LEADER" as const) : n < 3 ? ("MANAGER" as const) : ("MEMBER" as const) })),
+        });
+      }),
+    );
   }
 }
 
@@ -82,6 +112,15 @@ const EXTRAS: Extra[] = [
     if (bot.health < 60) await polite(() => heal(ctx, { playerId, key: key() }));
     await shootPolice(ctx, { playerId, key: key() });
   },
+  /** Beschermt zichzelf zoals een speler dat zou doen. */
+  async (ctx, playerId) => {
+    const bot = await db.player.findUniqueOrThrow({ where: { id: playerId }, include: { accounts: true } });
+    const cash = bot.accounts.find((a) => a.kind === "CASH")!.balance;
+    const home = HOMES.findLast((h) => h.price * 2n <= cash && h.factorBp > homeOf(bot.home).factorBp);
+    if (home) await buyHome(ctx, { playerId, homeId: home.id, key: key() });
+    else if (cash >= GUARDS.price * 4n && bot.guards < GUARDS.max) await hireGuard(ctx, { playerId, key: key() });
+    else if (cash >= PROTECTION.price * 4n) await buyProtection(ctx, { playerId, key: key() });
+  },
   /** Kan ook een echte speler zijn, volgens dezelfde regels. */
   async (ctx, playerId) => {
     const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
@@ -99,6 +138,28 @@ const EXTRAS: Extra[] = [
     if (ctx.rng(BOTS.murderOneIn) === 0 && me.bullets >= bulletsNeeded(rival, me.murderBp)) {
       await murder(ctx, { playerId, targetName: rival.name, bullets: String(bulletsNeeded(rival, me.murderBp)), key: key() });
     }
+  },
+  /** Stort, bouwt, houdt de energie op peil en valt soms een andere botfamilie aan. */
+  async (ctx, playerId) => {
+    const member = await db.familyMember.findUnique({ where: { playerId }, include: { family: { include: { account: true } } } });
+    if (!member) {
+      const open = await db.family.findMany({ where: { isBot: false, endedAt: null }, take: 50 });
+      const choice = open[ctx.rng(Math.max(1, open.length))];
+      if (choice) await applyToFamily(ctx, { playerId, name: choice.name, key: key() });
+      return;
+    }
+    const { family, role } = member;
+    const bank = (await db.account.findFirstOrThrow({ where: { playerId, kind: "BANK" } })).balance;
+    if (bank > 1_000n) await depositToFamily(ctx, { playerId, name: family.name, amount: String(bank / 5n), key: key() });
+    if (!may(role, "build")) return;
+    if (family.energy < 100) await polite(() => build(ctx, { playerId, what: "energy", amount: "100", key: key() }));
+    const wish = (["walls", "shares", "coffeeshops", "labs", "houses", "crusher"] as const)[ctx.rng(6)]!;
+    if (family.account!.balance > BUILDINGS[wish].price * 2n) await polite(() => build(ctx, { playerId, what: wish, amount: "1", key: key() }));
+    const me = await db.player.findUniqueOrThrow({ where: { id: playerId } });
+    if (ctx.rng(BOTS.murderOneIn) !== 0 || me.bullets < FAMILY_WAR.minBullets) return;
+    const rivals = await db.family.findMany({ where: { isBot: true, endedAt: null, id: { not: family.id } } });
+    const rival = rivals[ctx.rng(Math.max(1, rivals.length))];
+    if (rival) await attackFamily(ctx, { playerId, name: rival.name, bullets: String(me.bullets), key: key() });
   },
   /** Verkoopt alles, reist en koopt daar waar geld en ruimte voor is. */
   async (ctx, playerId) => {
@@ -124,6 +185,13 @@ export async function extraActivity(ctx: Ctx, playerId: string): Promise<void> {
 /** Eén ronde. Bots gebruiken dezelfde acties, wachttijden en kansen als spelers. */
 export async function runBots(ctx: Ctx): Promise<void> {
   await ensureBots(ctx);
+  await ensureBotFamilies(ctx);
+  // Bots nemen iedereen aan die zich meldt, zolang er plek is.
+  const waiting = await db.familyApplication.findMany({ where: { family: { isBot: true } }, include: { family: { include: { members: { where: { role: "OWNER" } } } } }, take: 20 });
+  for (const w of waiting) {
+    const owner = w.family.members[0];
+    if (owner) await polite(() => handleApplication(ctx, { playerId: owner.playerId, id: w.playerId, accept: true, key: randomUUID() }));
+  }
   await db.friendship.updateMany({ where: { status: "PENDING", addressee: { isBot: true } }, data: { status: "ACCEPTED" } });
 
   const bots = await db.player.findMany({ where: { isBot: true }, include: { accounts: true } });

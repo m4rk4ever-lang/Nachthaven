@@ -39,6 +39,7 @@ export default async function Owner() {
               <Submit name="do" value="owner:health" quiet>Gezondheid 100%</Submit>
               <Submit name="do" value="owner:bullets" quiet>10.000 kogels</Submit>
               <Submit name="do" value="owner:power" quiet>5.000 power</Submit>
+              <Submit name="do" value="owner:family" quiet>$5.000.000 familiebank</Submit>
               <Submit name="do" value="owner:vulnerable" quiet>Bescherming weg</Submit>
               <Submit name="do" value="owner:clear" quiet>Contant geld op nul</Submit>
             </div>
