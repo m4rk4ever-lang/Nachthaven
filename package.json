@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "simulate": "tsx src/simulation/index.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "build:solo": "tsx solo/build.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
@@ -42,6 +43,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
     "typescript": "5.9",
     "vitest": "^5.1.2"

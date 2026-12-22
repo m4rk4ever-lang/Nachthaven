@@ -4,6 +4,10 @@ Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, Pos
 
 **Stand: fase 1.** Account, rangen, grootboek, wachttijden, misdaad en bank.
 
+## Zonder installatie spelen (solo)
+
+`npm run build:solo` maakt `dist/nachthaven.html`: één bestand dat in elke browser werkt, zonder server. Je speelt met de bots, niet met andere mensen. Regels en kansen komen uit dezelfde bestanden als het echte spel. De voortgang staat in je browser.
+
 ## Starten met Docker
 
 ```bash

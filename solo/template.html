@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nachthaven</title>
+<meta name="claude:search" content="Nachthaven is a Dutch text-based mafia role-playing game for one player, in the style of classic browser crime games. The player commits crimes, waits out cooldowns, banks money, goes to jail and climbs 15 ranks alongside 40 computer players. Dark harbour-at-night look with orange lamps.">
+<style>
+/*FONT*/
+:root{color-scheme:dark;--water:#0a1315;--kade:#101d20;--staal:#182a2e;--lijn:#274046;--tekst:#e3eae6;--mist:#9db1ae;--lamp:#f5a53a;--goed:#7fcf9c;--slecht:#f0826d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--water);color:var(--tekst);font:16px/1.5 Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2,p,dl,dd,ul,fieldset{margin:0;padding:0;border:0}ul{list-style:none}
+h1{font-size:clamp(24px,4vw,30px);font-stretch:118%;line-height:1.1}
+h2{font-size:16px;padding:12px 16px;border-bottom:1px solid var(--lijn)}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:4px;border:1px solid var(--lijn);background:none;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--mist)}button.vol{background:var(--lamp);border-color:var(--lamp);color:var(--water)}button.vol:hover{background:#ffbd62}
+button:disabled{background:var(--staal);border-color:var(--staal);color:var(--mist);cursor:not-allowed}
+input:not([type=radio],[type=checkbox]),textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--lijn);border-radius:4px;background:var(--water)}
+input[type=radio],input[type=checkbox]{width:18px;height:18px;margin:3px 0 0;flex:none;accent-color:var(--lamp)}
+label{display:grid;gap:6px;font-weight:500}form{display:grid;gap:16px}a{color:var(--lamp)}
+.mist{color:var(--mist);font-weight:400}.klein{font-size:14px}.goed{color:var(--goed)}.slecht{color:var(--slecht)}.r{text-align:right}
+.rij{display:flex;gap:12px;align-items:center}.vul{flex:1}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#start{min-height:100dvh;display:flex;flex-direction:column}
+#start>div{width:100%;max-width:1040px;margin:0 auto;padding:clamp(28px,6vw,64px) 20px 0;display:grid;gap:32px}
+#start h1{font-size:clamp(44px,9vw,92px);font-stretch:125%;font-weight:800;color:var(--lamp);line-height:1}
+#start .in{margin-top:16px;font-size:18px;max-width:30em}
+#start fieldset{display:grid;gap:8px}
+#start form{max-width:460px}
+.keus{display:flex;gap:12px;padding:12px;border:1px solid var(--lijn);border-radius:4px;background:var(--kade);cursor:pointer}.keus:has(:checked){border-color:var(--lamp)}
+.haven{height:300px;margin-top:24px}.haven svg{display:block;width:100%;height:100%}
+@media(min-width:820px){#start>div{grid-template-columns:1fr 400px}#start h1{font-size:72px}}
+
+#spel{min-height:100dvh}
+#menu{background:var(--kade);border-bottom:1px solid var(--lijn)}
+#menu b{display:block;padding:12px 16px 4px;color:var(--lamp);font-stretch:118%;font-size:18px}
+#menu nav{display:flex;overflow-x:auto;padding:0 8px 8px;gap:2px}
+#menu a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 10px;border-radius:4px;color:inherit;text-decoration:none}
+#menu a:hover,#menu a[aria-current]{background:var(--staal)}#menu a[aria-current]{color:var(--lamp);font-weight:600}
+#status{position:sticky;top:0;z-index:2;background:var(--kade);border-bottom:1px solid var(--lijn);padding:10px 16px;font-size:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px 16px}
+#status dt{font-size:13px;color:var(--mist)}#status dd{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#status .w{grid-column:span 2}
+main{max-width:900px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:20px}
+@media(min-width:820px){#spel{display:grid;grid-template-columns:208px 1fr}#menu{border:0;border-right:1px solid var(--lijn)}#menu nav{display:grid;position:sticky;top:0;padding:8px}#menu a{min-height:38px}#status{display:flex;gap:32px}main{padding:32px}.twee{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}}
+@media(max-width:819px){.twee{display:grid;gap:20px}}
+
+.paneel{background:var(--kade);border:1px solid var(--lijn);border-radius:6px;overflow:hidden}.pad{padding:16px}
+.melding{border-left:2px solid;background:var(--kade);padding:8px 12px}
+.balk{height:6px;border-radius:3px;background:var(--staal);margin:8px 0}.balk i{display:block;height:100%;border-radius:3px;background:var(--lamp)}
+.misdaad{padding:14px 16px;border-top:1px solid var(--lijn)}.misdaad:first-child{border:0}.misdaad .balk{height:4px;max-width:260px;margin-bottom:0}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+th,td{padding:9px 12px;border-top:1px solid var(--lijn)}thead th{border:0;color:var(--mist);font-weight:500}tr:first-child td{border-top:0}thead+tbody tr:first-child td{border-top:1px solid var(--lijn)}
+tr.jij td{background:var(--staal);color:var(--lamp);font-weight:600}
+</style>
+</head>
+<body>
+<section id="start" hidden>
+  <div>
+    <header><h1>Nachthaven</h1><p class="in" id="intro"></p></header>
+    <form id="nieuw">
+      <label>Spelersnaam<input id="naam" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_\-]+" autocomplete="off"><span class="mist klein">Letters, cijfers, - en _.</span></label>
+      <fieldset id="types"></fieldset>
+      <label class="keus" style="display:flex"><input type="checkbox" id="volwassen" required><span>Ik ben 18 jaar of ouder.</span></label>
+      <p class="slecht" id="startfout" role="alert" hidden></p>
+      <button class="vol">Begin met spelen</button>
+      <p class="mist klein">Solo-versie met computerspelers. Je voortgang staat alleen in deze browser.</p>
+    </form>
+  </div>
+  <div class="haven" style="display:block;max-width:none;padding:0"><!--HAVEN--></div>
+</section>
+<section id="spel" hidden>
+  <div id="menu"><b>Nachthaven</b><nav aria-label="Hoofdmenu"></nav></div>
+  <div><dl id="status" aria-label="Status"></dl><main></main></div>
+</section>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
