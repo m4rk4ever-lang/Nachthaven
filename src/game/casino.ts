@@ -121,7 +121,7 @@ export function moveBlackjack(hand: Blackjack, move: "deal" | "hit" | "stand" | 
   const mine = handValue(hand.player);
   const show = (word: string, pays: number): Outcome => ({ pays, text: `${word} Jij ${mine}, huis ${handValue(hand.dealer)}.` });
   if (move === "deal") {
-    if (natural(hand.player)) return natural(hand.dealer) ? show("Allebei blackjack, je krijgt je inzet terug.", 100) : show("Blackjack!", 250);
+    if (natural(hand.player)) return natural(hand.dealer) ? show("Allebei blackjack.", 100) : show("Blackjack!", 250);
     if (natural(hand.dealer)) return show("Het huis heeft blackjack.", 0);
     return null;
   }
@@ -130,7 +130,7 @@ export function moveBlackjack(hand: Blackjack, move: "deal" | "hit" | "stand" | 
   while (handValue(hand.dealer) < 17) hand.dealer.push(draw(rng));
   const house = handValue(hand.dealer);
   if (house > 21 || mine > house) return show("Gewonnen.", 200);
-  return mine === house ? show("Gelijk, je krijgt je inzet terug.", 100) : show("Verloren.", 0);
+  return mine === house ? show("Gelijk.", 100) : show("Verloren.", 0);
 }
 
 // --- Poker: vijf kaarten, één keer ruilen ----------------------------------------

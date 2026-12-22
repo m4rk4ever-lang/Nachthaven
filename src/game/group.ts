@@ -1,4 +1,4 @@
-import { BATTLE, BP, DUNGEON, GROUP_CAR_VALUE, HIGHWAY, ORGANIZED } from "@/config/balance";
+import { BATTLE, BP, DUNGEON, GROUP_CAR_VALUE, HIGHWAY, ORGANIZED, type LobbyKindId, type LobbyRole } from "@/config/balance";
 import { chance, type Rng } from "./random";
 
 /** 0 tot 1: hoe nuttig is deze auto voor de vlucht? Schade telt mee. */
@@ -40,4 +40,12 @@ export function runDungeon(strength: number, rng: Rng) {
 export function battleChanceBp(mine: number, theirs: number): number {
   const share = Math.floor((BP * (mine + 100)) / (mine + theirs + 200));
   return Math.min(BATTLE.maxChanceBp, Math.max(BATTLE.minChanceBp, share));
+}
+
+/** Geld dat een deelnemer minimaal nodig heeft, met wat ruimte voor kogels of een auto. */
+export function minimumFunds(kind: LobbyKindId, role: LobbyRole, stake: bigint): bigint {
+  const extra = 3_000n;
+  if (kind === "HIGHWAY") return extra + (role === "LEADER" ? HIGHWAY.weaponPrice : 0n);
+  if (kind !== "ORGANIZED") return extra + stake;
+  return extra + { LEADER: ORGANIZED.leaderCost, WEAPONS: ORGANIZED.rifle.price, CODE: ORGANIZED.tools.watch.price, DRIVER: 0n, FIGHTER: 0n, RACER: 0n }[role];
 }

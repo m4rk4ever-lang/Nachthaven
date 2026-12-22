@@ -261,7 +261,7 @@ export async function startLobby(ctx: Ctx, { playerId, key, shares: raw }: Input
         assertNotHidden(m.player, now);
         if (rules.cooldown) await useCooldown(tx, m.playerId, rules.cooldown as CooldownAction, now);
       } catch (error) {
-        if (error instanceof GameError && m.playerId !== playerId) throw new GameError(`${m.player.name} kan nu niet meedoen. ${error.message}`);
+        if (error instanceof GameError && m.playerId !== playerId) throw new GameError(`${m.player.name} kan nu niet meedoen: gevangenis, onderduiken of wachttijd.`);
         throw error;
       }
     }

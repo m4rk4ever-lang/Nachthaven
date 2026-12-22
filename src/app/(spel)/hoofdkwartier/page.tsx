@@ -33,6 +33,12 @@ export default async function Headquarters() {
     take: 6,
     include: { attacker: { select: { name: true } }, target: { select: { name: true } } },
   });
+  const onMe = await db.combatLog.findMany({
+    where: { targetId: player.id, createdAt: { gt: new Date(o.now - 86_400_000) } },
+    orderBy: { id: "desc" },
+    take: 6,
+    include: { attacker: { select: { name: true } } },
+  });
   const [pimp, member] = await Promise.all([db.pimpState.findUnique({ where: { playerId: player.id } }), membershipOf(player.id)]);
   const mates = member ? await db.familyMember.count({ where: { familyId: member.familyId } }) : 0;
   const position = {
@@ -46,6 +52,17 @@ export default async function Headquarters() {
       <PageTitle scene="hoofdkwartier" title="Hoofdkwartier">
         {player.name}, {PLAYER_TYPES[player.type].name}
       </PageTitle>
+      {onMe.length > 0 && (
+        <div className="mb-5 grid gap-1 border-l-2 border-slecht bg-kade px-4 py-3">
+          <p className="font-semibold">Tegen jou, afgelopen 24 uur</p>
+          {onMe.map((f) => (
+            <p key={String(f.id)} className="text-sm">
+              {formatDateTime(f.createdAt).slice(-5)} <PlayerLink name={f.attacker.name} />{" "}
+              {f.kind === "MURDER" ? (f.success ? "vermoordde je" : "schoot op je, je leeft nog") : f.success ? `stal ${formatMoney(f.amount)}` : "viel je aan, zonder succes"}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="grid gap-5">
         <Panel title="Rang">
           <div className="flex justify-between gap-4">

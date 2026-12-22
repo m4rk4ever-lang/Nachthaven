@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { ARM_CLASSES, CASINO, DUNGEON, HIGHWAY, LOBBIES, ORGANIZED, WEAPONS, type LobbyKindId, type LobbyRole } from "@/config/balance";
 import type { Player } from "@/generated/prisma/client";
+import { minimumFunds } from "@/game/group";
 import { moveBetweenOwnAccounts } from "./bank";
 import { buyCar, buyItem } from "./cars";
-import { play } from "./casino";
+import { buyTickets, play } from "./casino";
 import { buyBullets } from "./combat";
 import type { Ctx } from "./context";
 import { db } from "./db";
 import { GameError } from "./errors";
 import { ownedItems } from "./items";
 import { freeRoles, getReady, joinLobby, leaveLobby, openLobby, startLobby } from "./lobby";
+import { travel } from "./trade";
 import { accept, challenge } from "./race";
 
 const key = () => randomUUID();
@@ -33,18 +35,29 @@ async function withCash(ctx: Ctx, playerId: string, need: bigint): Promise<boole
   return cash + bank >= need && tried(() => moveBetweenOwnAccounts(ctx, "withdraw", { playerId, amount: String(need - cash), key: key() }));
 }
 
-/** Bots in dit land die nu vrij zijn om mee te doen. */
-const available = (ctx: Ctx, kind: LobbyKindId, country: string) => {
+/** Een bot die vrij is en het kan betalen. Is er in dit land niemand, dan reist er een heen. */
+async function recruit(ctx: Ctx, kind: LobbyKindId, role: LobbyRole, stake: bigint, country: string): Promise<Player | undefined> {
+  const need = minimumFunds(kind, role, stake);
+  const rich = (list: Awaited<ReturnType<typeof available>>) => list.filter((p) => p.accounts.reduce((n, a) => n + a.balance, 0n) >= need);
+  const local = pick(ctx, rich(await available(ctx, kind, country)));
+  if (local) return local;
+  const visitor = pick(ctx, rich(await available(ctx, kind)));
+  if (!visitor || !(await tried(() => travel(ctx, { playerId: visitor.id, country, key: key() })))) return undefined;
+  return { ...visitor, country };
+}
+const available = (ctx: Ctx, kind: LobbyKindId, country?: string) => {
   const now = ctx.now();
   const { cooldown } = LOBBIES[kind];
   return db.player.findMany({
     where: {
-      isBot: true, country, lobby: null,
+      isBot: true, ...(country ? { country } : {}), lobby: null,
       OR: [{ hiddenUntil: null }, { hiddenUntil: { lt: now } }],
       jailStays: { none: { until: { gt: now } } },
       ...(cooldown ? { cooldowns: { none: { action: cooldown, readyAt: { gt: now } } } } : {}),
     },
-    take: 60,
+    include: { accounts: true },
+    orderBy: { rankPoints: "desc" },
+    take: 100,
   });
 };
 
@@ -102,7 +115,7 @@ async function fillLobbies(ctx: Ctx) {
       // Zonder echte speler blijft er een plek open, zodat er iemand bij kan.
       const open = freeRoles(lobby).length;
       if (!humans && open === 1 && ctx.rng(40) !== 0) continue;
-      const bot = pick(ctx, await available(ctx, lobby.kind, lobby.country));
+      const bot = await recruit(ctx, lobby.kind, role, lobby.stake, lobby.country);
       if (!bot) continue;
       if (!(await tried(() => joinLobby(ctx, { playerId: bot.id, id: lobby.id, role, key: key() })))) continue;
       if (!(await prepare(ctx, bot, lobby.kind, role, lobby.stake))) await tried(() => leaveLobby(ctx, { playerId: bot.id, key: key() }));
@@ -123,9 +136,9 @@ async function openNew(ctx: Ctx) {
   const country = await busyCountry(ctx);
   for (const kind of Object.keys(LOBBIES) as LobbyKindId[]) {
     if (await db.lobby.count({ where: { kind, country, doneAt: null, inviteOnly: false } })) continue;
-    const bot = pick(ctx, await available(ctx, kind, country));
-    if (!bot) continue;
     const stake = kind === "BATTLE" || kind === "CIRCUIT" ? 5_000n : 0n;
+    const bot = await recruit(ctx, kind, "LEADER", stake, country);
+    if (!bot) continue;
     if (!(await tried(() => openLobby(ctx, { playerId: bot.id, kind, stake: String(stake), key: key() })))) continue;
     if (!(await prepare(ctx, bot, kind, "LEADER", stake))) await tried(() => leaveLobby(ctx, { playerId: bot.id, key: key() }));
   }
@@ -160,6 +173,7 @@ async function gamble(ctx: Ctx) {
   const cash = bot.accounts.find((a) => a.kind === "CASH")!.balance;
   const bet = cash / 50n;
   const [game, choice] = pick(ctx, [["fruit", ""], ["roulette", "rood"], ["war", ""], ["punto", "speler"], ["number", "7"]] as const)!;
+  if (ctx.rng(4) === 0 && cash > 10_000n) await tried(() => buyTickets(ctx, { playerId: bot.id, amount: String(1 + ctx.rng(5)), key: key() }));
   if (bet >= CASINO.minBet && bet <= CASINO.houseMaxBet) await tried(() => play(ctx, { playerId: bot.id, game, bet: String(bet), pick: choice, key: key() }));
 }
 

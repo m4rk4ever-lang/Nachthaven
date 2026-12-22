@@ -120,7 +120,7 @@ export default async function Together({ searchParams }: { searchParams: Promise
                   {freeRoles(mine.lobby).map((r, i) => (
                     <tr key={i} className="text-mist">
                       <td>{LOBBY_ROLE_NAMES[r]}</td>
-                      <td colSpan={2}>Vrij. Computerspelers vullen dit vanzelf aan.</td>
+                      <td colSpan={2}>Vrij. Een computerspeler sluit aan zodra er een kan en het kan betalen.</td>
                     </tr>
                   ))}
                 </tbody>

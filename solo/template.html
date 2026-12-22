@@ -55,7 +55,7 @@ main{max-width:900px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:20px}
 .misdaad .plaat{width:104px;height:60px}.misdaad .vul{min-width:140px}.kans{margin-left:auto;font-size:18px}
 .beeld{height:clamp(120px,22vw,176px);border-radius:6px;overflow:hidden;margin-bottom:18px}.beeld svg,.plaat svg{display:block;width:100%;height:100%}
 .plaat{height:92px;background:var(--water);border-radius:4px}
-.kaarten{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}.paneel .kaarten{padding:16px}
+.kaarten{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}.paneel .kaarten{padding:16px}
 .kaart{display:grid;gap:10px;align-content:space-between;padding:12px;border:1px solid var(--lijn);border-radius:6px;background:var(--kade)}
 .landen{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .knoppen{display:flex;gap:8px;justify-content:flex-end}.knoppen.links{justify-content:flex-start;flex-wrap:wrap}
@@ -66,6 +66,8 @@ input.aantal:not([type=radio]){width:76px}select{font:inherit;color:inherit;widt
 .wie{color:inherit;font-weight:600;text-decoration-color:var(--lijn);text-underline-offset:4px}.wie:hover{color:var(--lamp)}#status a{color:inherit;text-decoration:none}#status a:hover{color:var(--lamp)}
 .feiten{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;padding:16px}.feiten dt{font-size:14px;color:var(--mist)}.feiten dd{font-weight:600}
 .stappen{display:grid;gap:8px;padding:14px 16px;border-top:1px solid var(--lijn)}.stappen a{color:inherit}.stapel{display:grid;gap:14px}
+.kaartspel{display:flex;flex-wrap:wrap;gap:5px}.kaartspel span{display:grid;place-items:center;width:clamp(40px,10.5vw,56px);height:80px;border-radius:5px;background:#f3efe2;color:#0a1315;font-size:20px;font-weight:700}.kaartspel .rood{color:#b3301f}.kaartspel .dicht{background:#5a1f33;border:3px solid #7a2f48}.kaartspel label{justify-items:center;cursor:pointer;padding:3px;border-radius:6px}.kaartspel label:has(:checked){background:var(--staal)}
+a.knop{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:4px;background:var(--lamp);color:var(--water);font-weight:600;text-decoration:none}.delen{display:grid;grid-template-columns:1fr 1fr;gap:10px}.snel button{line-height:1.25;padding:5px 2px;font-size:13px;font-weight:500;min-width:0}
 #toast{position:sticky;bottom:76px;z-index:3;padding:0 16px;pointer-events:none}#toast.laag{bottom:0}#toast .melding{max-width:868px;margin:0 auto 12px;background:var(--staal);padding:12px 16px;box-shadow:0 6px 24px #000a;border-radius:0 6px 6px 0}
 .koop{display:grid;gap:8px}.snel{display:flex;gap:6px}.snel button{flex:1;min-height:36px;padding:0}
 #cheats{position:sticky;bottom:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:10px 16px;background:var(--staal);border-top:2px solid var(--lamp)}#cheats button{flex:none}

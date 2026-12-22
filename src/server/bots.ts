@@ -194,7 +194,8 @@ export async function runBots(ctx: Ctx): Promise<void> {
   }
   await db.friendship.updateMany({ where: { status: "PENDING", addressee: { isBot: true } }, data: { status: "ACCEPTED" } });
 
-  const bots = await db.player.findMany({ where: { isBot: true }, include: { accounts: true } });
+  // Wie in een lobby zit, wacht rustig tot het begint.
+  const bots = await db.player.findMany({ where: { isBot: true, lobby: null }, include: { accounts: true } });
   for (const bot of bots) {
     if (ctx.rng(BOTS.oneIn) !== 0) continue;
     const playerId = bot.id;
