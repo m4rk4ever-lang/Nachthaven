@@ -1,33 +1,33 @@
 # Simulatie: 1.000 spelers, 30 dagen
 
-- Acties: 372.552, waarvan netjes geweigerd: 23.266
-- Misdaden: 309.987
-- Duur: 981 s
+- Acties: 371.152, waarvan netjes geweigerd: 23.052
+- Misdaden: 308.761
+- Duur: 920 s
 
 | Herkomst | Bedrag |
 |---|---:|
 | Startgeld | $500.000 |
-| Misdaad | $711.133.950 |
+| Misdaad | $708.023.256 |
 | Referrals | $995.000 |
-| **In omloop** | **$712.628.950** |
+| **In omloop** | **$709.518.256** |
 | Onverklaard | $0 |
 
-Vermogen per speler: mediaan $132.085, hoogste $5.670.309.
+Vermogen per speler: mediaan $130.859, hoogste $5.915.244.
 
 | Rang | Spelers |
 |---|---:|
 | Empty-Suit | 0 |
 | Delivery Boy | 0 |
-| Picciotto | 77 |
-| Shoplifter | 494 |
-| Pickpocket | 29 |
-| Thief | 21 |
-| Associate | 243 |
+| Picciotto | 71 |
+| Shoplifter | 505 |
+| Pickpocket | 24 |
+| Thief | 31 |
+| Associate | 233 |
 | Mobster | 36 |
 | Soldier | 0 |
 | Swindler | 1 |
-| Assassin | 80 |
-| Local Chief | 19 |
+| Assassin | 87 |
+| Local Chief | 12 |
 | Chief | 0 |
 | Bruglione | 0 |
 | Godfather | 0 |
@@ -35,4 +35,4 @@ Vermogen per speler: mediaan $132.085, hoogste $5.670.309.
 - OK: Geen negatief saldo, nu en op elk moment
 - OK: Elk saldo is gelijk aan de som van zijn boekingen
 - OK: Geen onverklaard geld
-- FOUT: Uurtelling klopt met de saldo's
+- OK: Uurtelling klopt met de saldo's

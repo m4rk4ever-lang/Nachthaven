@@ -79,7 +79,8 @@ function pickCrime(sim: Sim): string {
 
 async function playDay(sim: Sim, all: Sim[], dayStart: number) {
   const { playerId } = sim;
-  sim.time = Math.max(sim.time, dayStart) + randomInt(6 * 3600) * 1_000;
+  // Minimaal één seconde na middernacht: het vorige uur is dan al afgesloten door de worker.
+  sim.time = Math.max(sim.time, dayStart) + (1 + randomInt(6 * 3600)) * 1_000;
   const ctx: Ctx = { now: () => new Date(sim.time), rng: secureRng };
   const crimes = randomInt(sim.crimesPerDay * 2 + 1);
 
