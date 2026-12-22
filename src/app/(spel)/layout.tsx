@@ -2,6 +2,7 @@ import { resendVerificationAction } from "@/app/actions";
 import { ActionForm, Submit } from "@/components/forms";
 import { Menu } from "@/components/menu";
 import { StatusBar } from "@/components/status-bar";
+import { ownerAllowed } from "@/server/owner";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
 
@@ -10,7 +11,7 @@ export default async function GameLayout({ children }: { children: React.ReactNo
   const overview = await getOverview(player.id);
   return (
     <div className="min-h-dvh md:flex">
-      <Menu />
+      <Menu owner={ownerAllowed(user)} />
       <div className="min-w-0 flex-1">
         <div className="sticky top-0 z-10 border-b border-lijn bg-kade">
           <StatusBar overview={overview} />

@@ -6,13 +6,13 @@ import { GameError } from "./errors";
 const secondsLeft = (until: Date, now: Date) => (until.getTime() - now.getTime()) / 1_000;
 
 /** Alleen aanroepen met een gelockte speler. */
-export async function useCooldown(tx: Tx, playerId: string, action: CooldownAction, now: Date) {
+export async function useCooldown(tx: Tx, playerId: string, action: CooldownAction, now: Date, seconds: number = COOLDOWNS[action].seconds) {
   const id = { playerId_action: { playerId, action } };
   const current = await tx.cooldown.findUnique({ where: id });
   if (current && current.readyAt > now) {
     throw new GameError(`Wacht nog ${formatDuration(secondsLeft(current.readyAt, now))}.`);
   }
-  const readyAt = new Date(now.getTime() + COOLDOWNS[action].seconds * 1_000);
+  const readyAt = new Date(now.getTime() + seconds * 1_000);
   await tx.cooldown.upsert({ where: id, create: { playerId, action, readyAt }, update: { readyAt } });
 }
 

@@ -2,7 +2,7 @@
 
 Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, PostgreSQL, Prisma, Tailwind.
 
-**Stand: fase 1.** Account, rangen, grootboek, wachttijden, misdaad en bank.
+**Stand: fase 2.** Account, rangen, grootboek, misdaad en bank. Plus auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen.
 
 ## Zonder installatie spelen (solo)
 
@@ -54,7 +54,7 @@ docker compose exec db createdb -U nachthaven nachthaven_sim
 | `npm run simulate` | 1.000 spelers, 30 dagen. Kleiner: `npm run simulate -- --players 100 --days 3` |
 | `npm run typecheck` | TypeScript strict |
 
-GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-build. De uitslag van de grote simulatie staat in [docs/simulatie-fase-1.md](docs/simulatie-fase-1.md).
+GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-build. De uitslag van de grote simulatie staat in [docs/](docs/).
 
 ## Indeling
 
@@ -65,6 +65,7 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 | `src/game/` | Pure spelregels, zonder database |
 | `src/server/` | Grootboek, locking, accounts, periodieke taken |
 | `src/app/`, `src/components/` | Schermen |
+| `src/art/` | Eigen afbeeldingen als SVG |
 | `src/worker/` | Proces voor periodieke taken |
 | `src/simulation/` | Simulatie via dezelfde servercode |
 
@@ -78,15 +79,20 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 
 ## Bots
 
-De worker laat 40 computerspelers meespelen: misdaden plegen, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. `Player.isBot` houdt hun data apart, bijvoorbeeld:
+De worker laat 40 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. `Player.isBot` houdt hun data apart, bijvoorbeeld:
 
 ```sql
 SELECT p."isBot", c."crimeId", COUNT(*), AVG(c."success"::int) AS gelukt, SUM(c."reward") AS buit
 FROM "CrimeAttempt" c JOIN "Player" p ON p."id" = c."playerId" GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
+## Owner mode
+
+Voor testen: wachttijden wissen, geld geven, rang en land zetten, alle spullen krijgen. Zichtbaar in het menu voor beheerders als `OWNER_TOOLS=true`. Docker Compose zet dit lokaal aan. Log in als `demoadmin@example.test`. Elk gebruik staat in de auditlog en geld loopt via `BRON_OWNER`.
+
 ## Vóór livegang
 
+- Zet `OWNER_TOOLS` uit.
 - Stel een eigen `APP_SECRET` in, een `APP_URL` met `https://` en een echte mailserver.
 - Zet `TRUST_PROXY=true` alleen achter een eigen proxy die `X-Forwarded-For` invult. Zonder proxy telt de rate limit op inloggen en registreren voor alle bezoekers samen.
 - Account verwijderen en een privacyverklaring ontbreken nog. Beide zijn nodig voor de AVG.

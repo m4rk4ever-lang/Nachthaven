@@ -1,7 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
+import { playAction } from "@/app/actions";
 import Link from "next/link";
 import { Countdown } from "@/components/countdown";
+import { ActionForm, Submit } from "@/components/forms";
 import { PageTitle, Panel } from "@/components/ui";
+import { formatChance, formatMoney } from "@/game/format";
+import { breakoutChanceBp, breakoutExperience, breakoutRank, buyoutPrice } from "@/game/jail";
 import { rankProgress } from "@/game/ranks";
 import { db } from "@/server/db";
 import { getOverview } from "@/server/overview";
@@ -12,6 +17,7 @@ export const metadata: Metadata = { title: "Gevangenis" };
 export default async function Jail() {
   const { player } = await requireSession();
   const o = await getOverview(player.id);
+  const exp = breakoutExperience(o.player.breakoutBp, o.player.breakoutAt?.getTime() ?? null, o.now);
   const inside = await db.jailStay.findMany({
     where: { until: { gt: new Date(o.now) } },
     include: { player: { select: { name: true, rankPoints: true } } },
@@ -20,15 +26,17 @@ export default async function Jail() {
   });
   return (
     <>
-      <PageTitle title="Gevangenis">
+      <PageTitle scene="gevangenis" title="Gevangenis">
         {o.jail ? (
           <>
             Je zit vast voor: {o.jail.reason}. Nog <Countdown key={o.jail.until} until={o.jail.until} now={o.now} done="even" />.
           </>
         ) : (
-          "Je bent vrij. Uitbreken en uitkopen komen in fase 2."
+          `Help een ander eruit. Je kans is ${formatChance(breakoutChanceBp(exp))}, je hebt uitbreekrang ${breakoutRank(exp)} van 7. Mislukt het, dan zit je zelf vast.`
         )}
       </PageTitle>
+      <ActionForm action={playAction}>
+      <input type="hidden" name="key" value={randomUUID()} />
       <Panel title="Wie zit er vast" flush>
         {inside.length === 0 ? (
           <p className="p-4 text-mist">De cellen zijn leeg.</p>
@@ -40,6 +48,7 @@ export default async function Jail() {
                 <th>Rang</th>
                 <th>Reden</th>
                 <th className="text-right">Vrij over</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -55,12 +64,23 @@ export default async function Jail() {
                   <td className="text-right">
                     <Countdown key={stay.until.getTime()} until={stay.until.getTime()} now={o.now} done="Vrij" />
                   </td>
+                  <td>
+                    {stay.playerId !== player.id && !o.jail && (
+                      <div className="flex justify-end gap-2">
+                        <Submit name="do" value={`breakout:${stay.playerId}`}>Uitbreken</Submit>
+                        <Submit name="do" value={`buyout:${stay.playerId}`} quiet>
+                          {formatMoney(buyoutPrice((stay.until.getTime() - o.now) / 1_000))}
+                        </Submit>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </Panel>
+      </ActionForm>
     </>
   );
 }

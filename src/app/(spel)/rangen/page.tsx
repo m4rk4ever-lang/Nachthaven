@@ -11,7 +11,7 @@ export default async function Ranks() {
   const { rank } = await getOverview(player.id);
   return (
     <>
-      <PageTitle title="Rangen">Een hogere rang laat je meer drank en drugs meenemen. Je stijgt door geslaagde misdaden.</PageTitle>
+      <PageTitle scene="rangen" title="Rangen">Een hogere rang laat je meer drank en drugs meenemen. Je stijgt door geslaagde misdaden.</PageTitle>
       <Panel flush>
         <table className="tabel">
           <thead>

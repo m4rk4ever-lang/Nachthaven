@@ -17,6 +17,16 @@ const REASONS: Record<string, string> = {
   OPNAME: "Opname",
   OVERBOEKING: "Overboeking",
   REFERRAL: "Uitnodiging",
+  GIJZELING: "Gijzeling",
+  AANKOOP: "Winkel",
+  AUTO_GEKOCHT: "Auto gekocht",
+  AUTO_VERKOCHT: "Auto verkocht",
+  REPARATIE: "Reparatie",
+  UITGEKOCHT: "Uitgekocht",
+  SMOKKEL_INKOOP: "Smokkel, inkoop",
+  SMOKKEL_VERKOOP: "Smokkel, verkoop",
+  PIMPEN: "Pimpen",
+  OWNER: "Owner mode",
 };
 
 export default async function Bank() {
@@ -33,7 +43,7 @@ export default async function Bank() {
   const amount = { name: "amount", inputMode: "numeric", autoComplete: "off", required: true } as const;
   return (
     <>
-      <PageTitle title="Bank">
+      <PageTitle scene="bank" title="Bank">
         {o.jail ? "Je zit in de gevangenis. De bank is dicht tot je vrij bent." : "Geld op de bank is veilig. Contant geld kun je straks kwijtraken aan aanvallers."}
       </PageTitle>
       <div className="grid gap-5">

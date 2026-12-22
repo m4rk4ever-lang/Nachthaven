@@ -1,4 +1,4 @@
-import { CRIME, CRIMES, type CrimeConfig } from "@/config/balance";
+import { CRIME, CRIMES, KIDNAPS, type CrimeConfig } from "@/config/balance";
 import { between, betweenMoney, chance, type Rng } from "./random";
 
 export interface CrimeExperience {
@@ -6,9 +6,9 @@ export interface CrimeExperience {
   successes: number;
 }
 
-export function findCrime(id: string): CrimeConfig | undefined {
-  return CRIMES.find((crime) => crime.id === id);
-}
+export type CrimeKind = "crime" | "kidnap";
+export const crimesOf = (kind: CrimeKind): readonly CrimeConfig[] => (kind === "kidnap" ? KIDNAPS : CRIMES);
+export const findCrime = (id: string, kind: CrimeKind = "crime") => crimesOf(kind).find((crime) => crime.id === id);
 
 export function crimeChanceBp(crime: CrimeConfig, exp: CrimeExperience): number {
   const failures = exp.attempts - exp.successes;

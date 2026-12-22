@@ -52,7 +52,7 @@ export default async function Friends() {
   };
   return (
     <>
-      <PageTitle title="Vrienden" />
+      <PageTitle scene="spelers" title="Vrienden" />
       <div className="grid gap-5">
         <Panel title="Vriend toevoegen">
           <ActionForm action={friendAction}>

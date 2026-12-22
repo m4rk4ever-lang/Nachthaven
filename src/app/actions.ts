@@ -12,10 +12,15 @@ import {
 } from "@/server/account";
 import type { ActionResult } from "@/server/action";
 import { moveBetweenOwnAccounts, transferToPlayer } from "@/server/bank";
+import { buyCar, buyItem, handleCar, stealCar } from "@/server/cars";
 import { liveCtx } from "@/server/context";
 import { commitCrime } from "@/server/crime";
+import { GameError } from "@/server/errors";
+import { helpPrisoner } from "@/server/jail";
+import { useOwnerTool } from "@/server/owner";
 import { limit } from "@/server/rate-limit";
 import { acceptFriend, removeFriend, requestFriend, updateBio } from "@/server/social";
+import { collectPimpIncome, pimp, placeWindows, smuggle, travel } from "@/server/trade";
 import { hashAddress } from "@/server/tokens";
 import { asPlayer, endSession, respond, startSession, visitorKey } from "@/server/web";
 
@@ -109,7 +114,7 @@ export async function resendVerificationAction(): Promise<FormState> {
 
 export async function crimeAction(_: FormState, form: FormData): Promise<FormState> {
   const result = await asPlayer(({ player }) =>
-    commitCrime(liveCtx, { playerId: player.id, crimeId: text(form, "crimeId"), key: text(form, "key") }),
+    commitCrime(liveCtx, { playerId: player.id, crimeId: text(form, "crimeId"), key: text(form, "key"), kind: form.get("kind") === "kidnap" ? "kidnap" : "crime" }),
   );
   refreshAll();
   return result;
@@ -136,6 +141,33 @@ export async function transferAction(_: FormState, form: FormData): Promise<Form
       key: text(form, "key"),
     }),
   );
+  refreshAll();
+  return result;
+}
+
+/** Alle overige spelacties. `do` bepaalt de actie, `id` waarop. Elke functie controleert zelf de invoer. */
+export async function playAction(_: FormState, form: FormData): Promise<FormState> {
+  const result = await asPlayer(({ player, user }) => {
+    const base = { playerId: player.id, key: text(form, "key") };
+    const [action = "", id = ""] = text(form, "do").split(":");
+    switch (action) {
+      case "steal": return stealCar(liveCtx, base);
+      case "buyItem": return buyItem(liveCtx, { ...base, itemId: id });
+      case "buyCar": return buyCar(liveCtx, { ...base, modelId: id });
+      case "sellCar": return handleCar(liveCtx, { ...base, carId: id, what: "sell" });
+      case "repairCar": return handleCar(liveCtx, { ...base, carId: id, what: "repair" });
+      case "breakout": return helpPrisoner(liveCtx, { ...base, targetId: id, how: "breakout" });
+      case "buyout": return helpPrisoner(liveCtx, { ...base, targetId: id, how: "buyout" });
+      case "travel": return travel(liveCtx, { ...base, country: id });
+      case "buy": return smuggle(liveCtx, { ...base, goodId: id, amount: text(form, "amount"), what: "buy" });
+      case "sell": return smuggle(liveCtx, { ...base, goodId: id, amount: text(form, "amount"), what: "sell" });
+      case "pimp": return pimp(liveCtx, base);
+      case "collect": return collectPimpIncome(liveCtx, base);
+      case "windows": return placeWindows(liveCtx, { ...base, windows: text(form, "windows") });
+      case "owner": return useOwnerTool(liveCtx, { ...base, user, tool: id, value: text(form, "value") });
+      default: throw new GameError("Onbekende actie.");
+    }
+  });
   refreshAll();
   return result;
 }

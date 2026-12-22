@@ -14,7 +14,7 @@ export const BP = 10_000;
 
 export const START = {
   cash: 500n, // [START]
-  country: "Nederland", // [START]
+  country: "Nederland", // [START] eerste land van COUNTRIES
   health: 100,
 } as const;
 
@@ -69,6 +69,7 @@ export const COOLDOWNS = {
   heroicDungeon: { name: "Heroic dungeon", seconds: 2 * HOUR, phase: 5 },
   highwayRobbery: { name: "Snelwegoverval", seconds: 3 * HOUR, phase: 5 },
   organizedCrime: { name: "Georganiseerde misdaad", seconds: 12 * HOUR, phase: 5 },
+  travel: { name: "Reizen", seconds: 75 * MINUTE, phase: 2 },
   landownerRobbery: { name: "Landowner-overval", seconds: 24 * HOUR, phase: 6 },
 } as const;
 export type CooldownAction = keyof typeof COOLDOWNS;
@@ -99,6 +100,102 @@ export interface CrimeConfig {
   reward: { min: bigint; max: bigint };
   rankPoints: number;
 }
+
+/** [START] Gijzelen werkt als misdaad: hogere opbrengst, meer rangvordering, lagere kans. */
+export const KIDNAPS = [
+  { id: "winkelier", name: "Winkelier", startChanceBp: 2_000, reward: { min: 2_000n, max: 6_000n }, rankPoints: 10 },
+  { id: "vastgoed", name: "Vastgoedhandelaar", startChanceBp: 1_200, reward: { min: 8_000n, max: 20_000n }, rankPoints: 16 },
+  { id: "bankdirecteur", name: "Bankdirecteur", startChanceBp: 600, reward: { min: 30_000n, max: 80_000n }, rankPoints: 25 },
+] as const satisfies readonly CrimeConfig[];
+
+export const CAR_THEFT = {
+  startChanceBp: 2_500, // [START]
+  rankPoints: 8, // [START]
+  damage: { min: 5, max: 70 }, // [START] procent
+  /** Kans dat gereedschap breekt na een mislukte poging. */
+  toolBreaksBp: 2_000, // [START]
+  garageSize: 20, // [START]
+} as const;
+
+/** [START] Je gebruikt altijd je beste gereedschap. */
+export const TOOLS = [
+  { id: "schroevendraaier", name: "Schroevendraaier", price: 250n, bonusBp: 0 },
+  { id: "lockpicks", name: "Lockpickset", price: 1_500n, bonusBp: 800 },
+  { id: "zender", name: "Codezender", price: 10_000n, bonusBp: 1_800 },
+] as const;
+
+/** [START] Bedachte modellen. `weight` is hoe vaak je de auto vindt. */
+export const CARS = [
+  { id: "duin", name: "Duin 1100", price: 600n, weight: 300 },
+  { id: "kievit", name: "Kievit Kombi", price: 1_500n, weight: 260 },
+  { id: "polder", name: "Polder GT", price: 4_000n, weight: 190 },
+  { id: "brasem", name: "Brasem V6", price: 9_000n, weight: 120 },
+  { id: "havik", name: "Havik Coupé", price: 18_000n, weight: 70 },
+  { id: "noorderlicht", name: "Noorderlicht S", price: 40_000n, weight: 38 },
+  { id: "wolfram", name: "Wolfram 12", price: 90_000n, weight: 16 },
+  { id: "kroon", name: "Kroon Imperiaal", price: 200_000n, weight: 6 },
+] as const;
+
+export const CAR_TRADE = {
+  /** Deel van de waarde dat je bij verkoop krijgt. */
+  sellBp: 7_500, // [START]
+  /** Reparatie kost dit deel van de verloren waarde. */
+  repairBp: 6_000, // [START]
+} as const;
+
+export const JAIL = {
+  breakoutStartBp: 3_000, // [START]
+  breakoutMaxBp: 9_000, // [START]
+  gainPerSuccessBp: 200, // [START]
+  gainPerFailureBp: 50, // [START]
+  /** Uit de opdracht: 0,25 procentpunt per 5 minuten. */
+  decayBp: 25,
+  decaySeconds: 5 * MINUTE,
+  rankPoints: 3, // [START]
+  /** Uitkopen: prijs per resterende seconde. */
+  buyoutPerSecond: 50n, // [START]
+  /** [START] Drempels voor de zeven uitbreekrangen, in ervaring. */
+  ranksBp: [0, 200, 600, 1_200, 2_200, 3_600, 5_500],
+} as const;
+
+/** [START] De eerste is het startland. */
+export const COUNTRIES = ["Nederland", "België", "Duitsland", "Frankrijk", "Spanje", "Italië", "Marokko", "Colombia"] as const;
+export type Country = (typeof COUNTRIES)[number];
+
+/** Reistijden uit de opdracht, prijzen zijn [START]. */
+export const PLANES = [
+  { id: "vliegtuig1", name: "Vliegtuigklasse 1", price: 50_000n, travelSeconds: 60 * MINUTE },
+  { id: "vliegtuig2", name: "Vliegtuigklasse 2", price: 150_000n, travelSeconds: 50 * MINUTE },
+  { id: "vliegtuig3", name: "Vliegtuigklasse 3", price: 400_000n, travelSeconds: 40 * MINUTE },
+  { id: "vliegtuig4", name: "Vliegtuigklasse 4", price: 1_000_000n, travelSeconds: 30 * MINUTE },
+] as const;
+
+/** [START] Elk uur krijgt elk land een nieuwe prijs tussen min en max. */
+export const GOODS = [
+  { id: "bier", name: "Bier", kind: "drink", min: 100, max: 350 },
+  { id: "wijn", name: "Wijn", kind: "drink", min: 250, max: 800 },
+  { id: "whisky", name: "Whisky", kind: "drink", min: 600, max: 2_000 },
+  { id: "wiet", name: "Wiet", kind: "drugs", min: 1_000, max: 3_000 },
+  { id: "xtc", name: "XTC", kind: "drugs", min: 2_500, max: 7_000 },
+  { id: "cocaine", name: "Cocaïne", kind: "drugs", min: 6_000, max: 16_000 },
+] as const;
+
+export const SMUGGLE = { rankPointsPerHour: 12, keepPriceHours: 48 } as const; // [START]
+
+export const PIMP = {
+  maxPerAction: 40,
+  /** Per uur, uit de opdracht. */
+  streetIncome: 15n,
+  windowIncome: 40n,
+  windowCost: 20n,
+  startPerAction: 5, // [START] groeit met 1 per 5 pogingen tot maxPerAction
+  attemptsPerExtra: 5, // [START]
+  /** [START] Maximum per rang, anders groeit het inkomen onbeperkt. */
+  maxPerRank: 50,
+  /** [START] Zoveel uur inkomen blijft staan als je niet ophaalt. */
+  maxHours: 24,
+  rankPoints: 2, // [START]
+} as const;
 
 export const BANK = {
   /** Grootste bedrag per opdracht. Ruim binnen BIGINT. */

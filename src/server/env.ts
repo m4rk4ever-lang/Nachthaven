@@ -21,6 +21,10 @@ export const env = {
   get secureCookies() {
     return env.appUrl.startsWith("https://");
   },
+  /** Testhulpmiddelen voor beheerders. Standaard uit; nooit aanzetten op een openbare server. */
+  get ownerTools() {
+    return process.env.OWNER_TOOLS === "true";
+  },
   /** Zet dit alleen aan achter een eigen proxy die X-Forwarded-For zelf invult. */
   get trustProxy() {
     return process.env.TRUST_PROXY === "true";

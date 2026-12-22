@@ -6,13 +6,15 @@ import { useEffect, useState } from "react";
 import { logoutAction } from "@/app/actions";
 import { SITE } from "@/config/site";
 
-const GROUPS = [
-  { name: "Spel", links: [["/hoofdkwartier", "Hoofdkwartier"], ["/misdaad", "Misdaad"], ["/gevangenis", "Gevangenis"]] },
-  { name: "Geld", links: [["/bank", "Bank"]] },
+type Group = { name: string; links: [string, string][] };
+const BASE: Group[] = [
+  { name: "Spel", links: [["/hoofdkwartier", "Hoofdkwartier"], ["/misdaad", "Misdaad"], ["/auto-stelen", "Auto stelen"], ["/gijzelen", "Gijzelen"], ["/pimpen", "Pimpen"], ["/gevangenis", "Gevangenis"]] },
+  { name: "Geld", links: [["/bank", "Bank"], ["/winkel", "Winkel"], ["/garage", "Garage"], ["/reizen", "Reizen"], ["/smokkelen", "Smokkelen"]] },
   { name: "Speler", links: [["/profiel", "Mijn profiel"], ["/vrienden", "Vrienden"], ["/uitnodigen", "Uitnodigen"], ["/rangen", "Rangen"]] },
-] as const;
+];
 
-export function Menu() {
+export function Menu({ owner }: { owner: boolean }) {
+  const groups: Group[] = owner ? [...BASE, { name: "Testen", links: [["/owner", "Owner mode"]] }] : BASE;
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -33,8 +35,8 @@ export function Menu() {
           {open ? "Sluiten" : "Menu"}
         </button>
       </div>
-      <nav id="menu" aria-label="Hoofdmenu" className={`${open ? "grid" : "hidden"} gap-5 p-3 md:sticky md:top-0 md:grid`}>
-        {GROUPS.map((group) => (
+      <nav id="menu" aria-label="Hoofdmenu" className={`${open ? "grid" : "hidden"} gap-4 p-3 md:sticky md:top-0 md:grid md:max-h-dvh md:overflow-y-auto`}>
+        {groups.map((group) => (
           <div key={group.name}>
             <p className="px-2 pb-1 text-sm text-mist">{group.name}</p>
             {group.links.map(([href, label]) => (
@@ -42,7 +44,7 @@ export function Menu() {
                 key={href}
                 href={href}
                 aria-current={path === href ? "page" : undefined}
-                className="flex min-h-11 items-center rounded px-2 hover:bg-staal aria-[current=page]:bg-staal aria-[current=page]:font-semibold aria-[current=page]:text-lamp md:min-h-9"
+                className="flex min-h-11 items-center rounded px-2 hover:bg-staal aria-[current=page]:bg-staal aria-[current=page]:font-semibold aria-[current=page]:text-lamp md:min-h-8"
               >
                 {label}
               </Link>
@@ -50,7 +52,7 @@ export function Menu() {
           </div>
         ))}
         <form action={logoutAction}>
-          <button type="submit" className="flex min-h-11 w-full cursor-pointer items-center rounded px-2 text-mist hover:bg-staal hover:text-tekst md:min-h-9">
+          <button type="submit" className="flex min-h-11 w-full cursor-pointer items-center rounded px-2 text-mist hover:bg-staal hover:text-tekst md:min-h-8">
             Uitloggen
           </button>
         </form>

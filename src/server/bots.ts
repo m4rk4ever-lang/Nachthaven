@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { hash } from "@node-rs/argon2";
-import { BOTS, CRIMES } from "@/config/balance";
+import { BOTS, COUNTRIES, CRIMES, GOODS, KIDNAPS, TOOLS } from "@/config/balance";
+import { roomFor } from "@/game/trade";
 import { createPlayer } from "./account";
 import { moveBetweenOwnAccounts, transferToPlayer } from "./bank";
 import type { Ctx } from "./context";
 import { commitCrime } from "./crime";
 import { db } from "./db";
 import { GameError } from "./errors";
+import { buyItem, handleCar, stealCar } from "./cars";
+import { ownedItems } from "./items";
+import { helpPrisoner } from "./jail";
+import { collectPimpIncome, currentPrices, pimp, smuggle, travel } from "./trade";
 import { newToken } from "./tokens";
 
 const TYPES = ["POLICE", "DEALER", "SCIENTIST"] as const;
@@ -38,6 +43,50 @@ async function polite(work: () => Promise<unknown>): Promise<void> {
   }
 }
 
+type Extra = (ctx: Ctx, playerId: string, country: string) => Promise<unknown>;
+const key = () => randomUUID();
+
+/** Naast een misdaad doet een bot één van deze dingen. */
+const EXTRAS: Extra[] = [
+  (ctx, playerId) => commitCrime(ctx, { playerId, crimeId: KIDNAPS[ctx.rng(KIDNAPS.length)]!.id, kind: "kidnap", key: key() }),
+  async (ctx, playerId) => {
+    const owned = await ownedItems(db, playerId);
+    if (!TOOLS.some((t) => owned(t.id) > 0)) await buyItem(ctx, { playerId, itemId: TOOLS[0].id, key: key() });
+    await stealCar(ctx, { playerId, key: key() });
+  },
+  async (ctx, playerId, country) => {
+    const car = await db.car.findFirst({ where: { playerId, country } });
+    if (car) await handleCar(ctx, { playerId, carId: car.id, what: "sell", key: key() });
+  },
+  async (ctx, playerId) => {
+    await pimp(ctx, { playerId, key: key() });
+    await collectPimpIncome(ctx, { playerId, key: key() });
+  },
+  async (ctx, playerId) => {
+    const stay = await db.jailStay.findFirst({ where: { until: { gt: ctx.now() }, playerId: { not: playerId } }, orderBy: { until: "desc" } });
+    if (stay) await helpPrisoner(ctx, { playerId, targetId: stay.playerId, how: "breakout", key: key() });
+  },
+  /** Verkoopt alles, reist en koopt daar waar geld en ruimte voor is. */
+  async (ctx, playerId) => {
+    const owned = await ownedItems(db, playerId);
+    for (const g of GOODS) if (owned(g.id) > 0) await smuggle(ctx, { playerId, goodId: g.id, amount: String(owned(g.id)), what: "sell", key: key() });
+    const country = COUNTRIES[ctx.rng(COUNTRIES.length)]!;
+    await travel(ctx, { playerId, country, key: key() });
+    const good = GOODS[ctx.rng(GOODS.length)]!;
+    const price = (await currentPrices(ctx))(country, good.id);
+    const player = await db.player.findUniqueOrThrow({ where: { id: playerId }, include: { accounts: true } });
+    const affordable = Number(player.accounts.find((a) => a.kind === "CASH")!.balance / price);
+    const amount = Math.min(affordable, roomFor(good.kind, player.rankPoints, () => 0));
+    if (amount > 0) await smuggle(ctx, { playerId, goodId: good.id, amount: String(amount), what: "buy", key: key() });
+  },
+];
+
+/** Eén willekeurige extra handeling. Ook gebruikt door de simulatie. */
+export async function extraActivity(ctx: Ctx, playerId: string): Promise<void> {
+  const { country } = await db.player.findUniqueOrThrow({ where: { id: playerId } });
+  await polite(() => EXTRAS[ctx.rng(EXTRAS.length)]!(ctx, playerId, country));
+}
+
 /** Eén ronde. Bots gebruiken dezelfde acties, wachttijden en kansen als spelers. */
 export async function runBots(ctx: Ctx): Promise<void> {
   await ensureBots(ctx);
@@ -59,5 +108,6 @@ export async function runBots(ctx: Ctx): Promise<void> {
     }
     const crimeId = CRIMES[ctx.rng(CRIMES.length)]!.id;
     await polite(() => commitCrime(ctx, { playerId, crimeId, key: randomUUID() }));
+    await extraActivity(ctx, playerId);
   }
 }

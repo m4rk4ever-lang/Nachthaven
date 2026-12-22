@@ -2,13 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Countdown } from "@/components/countdown";
 import { PageTitle, Panel } from "@/components/ui";
-import { COOLDOWNS, CRIMES, PLAYER_TYPES, RANKS, type CooldownAction } from "@/config/balance";
+import { COOLDOWNS, CRIMES, KIDNAPS, PLAYER_TYPES, RANKS, type CooldownAction } from "@/config/balance";
+import { SITE } from "@/config/site";
 import { formatDateTime, formatDuration, formatNumber } from "@/game/format";
 import { db } from "@/server/db";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
 
 export const metadata: Metadata = { title: "Hoofdkwartier" };
+
+const ACTIVITIES: Record<string, string> = {
+  ...Object.fromEntries([...CRIMES, ...KIDNAPS.map((k) => ({ ...k, name: `Gijzeling: ${k.name}` }))].map((c) => [c.id, c.name])),
+  auto: "Auto stelen",
+};
+const LINKS: Record<string, string> = { crime: "/misdaad", stealCar: "/auto-stelen", kidnap: "/gijzelen", pimp: "/pimpen", travel: "/reizen" };
 
 export default async function Headquarters() {
   const { player } = await requireSession();
@@ -20,7 +27,7 @@ export default async function Headquarters() {
   const rank = RANKS[o.rank.index]!;
   return (
     <>
-      <PageTitle title="Hoofdkwartier">
+      <PageTitle scene="hoofdkwartier" title="Hoofdkwartier">
         {player.name}, {PLAYER_TYPES[player.type].name}
       </PageTitle>
       <div className="grid gap-5">
@@ -48,15 +55,15 @@ export default async function Headquarters() {
                 {Object.entries(COOLDOWNS).map(([id, c]) => {
                   const ready = o.readyAt(id as CooldownAction);
                   return (
-                    <tr key={id} className={c.phase > 1 ? "text-mist" : ""}>
+                    <tr key={id} className={c.phase > SITE.phase ? "text-mist" : ""}>
                       <td>{c.name}</td>
                       <td className="text-right">
-                        {c.phase > 1 ? (
+                        {c.phase > SITE.phase ? (
                           `Komt later (${formatDuration(c.seconds)})`
                         ) : ready ? (
                           <Countdown key={ready} until={ready} now={o.now} />
                         ) : (
-                          <Link href="/misdaad" className="text-goed">
+                          <Link href={LINKS[id] ?? "/misdaad"} className="text-goed">
                             Klaar
                           </Link>
                         )}
@@ -77,11 +84,11 @@ export default async function Headquarters() {
                 </tr>
               </thead>
               <tbody>
-                {CRIMES.map((crime) => {
-                  const stat = stats.find((s) => s.crimeId === crime.id);
+                {Object.entries(ACTIVITIES).map(([id, name]) => {
+                  const stat = stats.find((s) => s.crimeId === id);
                   return (
-                    <tr key={crime.id}>
-                      <td>{crime.name}</td>
+                    <tr key={id}>
+                      <td>{name}</td>
                       <td className="text-right">{formatNumber(stat?.successes ?? 0)}</td>
                       <td className="text-right">{formatNumber(stat?.attempts ?? 0)}</td>
                     </tr>
@@ -101,7 +108,7 @@ export default async function Headquarters() {
                     <Link href={`/speler/${r.player.name}`} className="link">
                       {r.player.name}
                     </Link>
-                    <span className="text-mist"> · {CRIMES.find((c) => c.id === r.crimeId)?.name ?? r.crimeId}</span>
+                    <span className="text-mist"> · {ACTIVITIES[r.crimeId] ?? r.crimeId}</span>
                   </td>
                   <td className={`text-right ${r.success ? "text-goed" : r.jailed ? "text-slecht" : "text-mist"}`}>
                     {r.success ? "Gelukt" : r.jailed ? "Gepakt" : "Mislukt"}

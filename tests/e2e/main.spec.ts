@@ -134,3 +134,23 @@ test("weigert bezoekers zonder sessie en acties vanaf een andere site", async ({
   await page.goto("/bank");
   await expect(status(page)).toContainText("$400");
 });
+
+test("fase 2: gereedschap kopen, auto stelen, reizen en smokkelen", async ({ page }) => {
+  await register(page, unique("twee"));
+  await page.goto("/winkel");
+  await page.getByRole("button", { name: "Kopen: Schroevendraaier" }).click();
+  await expect(page.getByRole("status")).toContainText("Schroevendraaier gekocht");
+  await page.goto("/reizen");
+  await page.getByRole("button", { name: "Spanje" }).click();
+  await expect(page.getByRole("status")).toContainText("Je bent nu in Spanje");
+  await page.goto("/smokkelen");
+  await page.getByRole("button", { name: "Kopen" }).first().click();
+  await expect(page.getByRole("status")).toContainText(/Bier gekocht|niet genoeg contant/);
+  await page.goto("/pimpen");
+  await page.getByRole("button", { name: "Pimpen", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("ook voor jou");
+  await page.goto("/auto-stelen");
+  await page.getByRole("button", { name: "Auto stelen" }).click();
+  await expect(page.getByRole("status")).toContainText(/Gelukt|Mislukt|alarm/);
+  expect((await page.goto("/owner"))!.status()).toBe(404);
+});

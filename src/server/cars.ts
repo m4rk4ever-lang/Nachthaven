@@ -1,0 +1,115 @@
+import { CAR_THEFT, PLANES, TOOLS } from "@/config/balance";
+import { bestTool, carModel, repairPrice, rollTheft, sellPrice, theftChanceBp } from "@/game/cars";
+import { formatDuration, formatMoney } from "@/game/format";
+import { rankProgress } from "@/game/ranks";
+import { runPlayerAction, type ActionResult } from "./action";
+import type { Ctx } from "./context";
+import type { Tx } from "./db";
+import { GameError } from "./errors";
+import { changeItem, ownedItems } from "./items";
+import { post } from "./ledger";
+import { assertFree, useCooldown } from "./timers";
+
+type Input = { playerId: string; key: string };
+
+export async function buyItem(ctx: Ctx, { playerId, key, itemId }: Input & { itemId: string }): Promise<ActionResult> {
+  const plane = PLANES.find((p) => p.id === itemId);
+  const item = plane ?? TOOLS.find((t) => t.id === itemId);
+  if (!item) throw new GameError("Dit is niet te koop.");
+  return runPlayerAction(ctx, { playerId, key, action: "buyItem" }, async (tx, _p, now) => {
+    await assertFree(tx, playerId, now);
+    if (plane && (await ownedItems(tx, playerId))(itemId) > 0) throw new GameError("Dit vliegtuig heb je al.");
+    await post(tx, now, "AANKOOP", [
+      { account: { playerId, kind: "CASH" }, amount: -item.price },
+      { account: { system: "PUT_WINKEL" }, amount: item.price },
+    ], item.name);
+    await changeItem(tx, playerId, itemId, 1);
+    return { tone: "goed", message: `${item.name} gekocht voor ${formatMoney(item.price)}.` };
+  });
+}
+
+async function assertGarageSpace(tx: Tx, playerId: string) {
+  if ((await tx.car.count({ where: { playerId } })) >= CAR_THEFT.garageSize) throw new GameError("Je garage is vol. Verkoop eerst een auto.");
+}
+
+export async function stealCar(ctx: Ctx, { playerId, key }: Input): Promise<ActionResult> {
+  return runPlayerAction(ctx, { playerId, key, action: "stealCar" }, async (tx, player, now) => {
+    await assertFree(tx, playerId, now);
+    const tool = bestTool(await ownedItems(tx, playerId));
+    if (!tool) throw new GameError("Je hebt gereedschap nodig. Koop eerst een schroevendraaier.");
+    await assertGarageSpace(tx, playerId);
+    await useCooldown(tx, playerId, "stealCar", now);
+
+    const id = { playerId_crimeId: { playerId, crimeId: "auto" } };
+    const stat = (await tx.crimeStat.findUnique({ where: id })) ?? { attempts: 0, successes: 0 };
+    const chanceBp = theftChanceBp(stat, tool.bonusBp);
+    const o = rollTheft(chanceBp, ctx.rng);
+    const won = o.success ? 1 : 0;
+    await tx.crimeStat.upsert({
+      where: id,
+      create: { ...id.playerId_crimeId, attempts: 1, successes: won },
+      update: { attempts: { increment: 1 }, successes: { increment: won } },
+    });
+    await tx.crimeAttempt.create({
+      data: { ...id.playerId_crimeId, chanceBp, success: o.success, reward: 0n, rankPoints: won * CAR_THEFT.rankPoints, jailed: !o.success && o.jailSeconds > 0, createdAt: now },
+    });
+    if (o.success) {
+      await tx.car.create({ data: { playerId, modelId: o.model.id, damage: o.damage, country: player.country, createdAt: now } });
+      const points = player.rankPoints + CAR_THEFT.rankPoints;
+      await tx.player.update({ where: { id: playerId }, data: { rankPoints: points } });
+      const after = rankProgress(points);
+      const promoted = after.index > rankProgress(player.rankPoints).index ? ` Je bent nu ${after.name}.` : "";
+      return { tone: "goed", message: `Gelukt. Een ${o.model.name} met ${o.damage}% schade staat in je garage.${promoted}` };
+    }
+    if (o.toolBreaks) await changeItem(tx, playerId, tool.id, -1);
+    const broke = o.toolBreaks ? ` Je ${tool.name.toLowerCase()} is kapot.` : "";
+    if (o.jailSeconds > 0) {
+      const until = new Date(now.getTime() + o.jailSeconds * 1_000);
+      await tx.jailStay.create({ data: { playerId, reason: "Auto stelen", startedAt: now, until } });
+      return { tone: "slecht", message: `Mislukt en gepakt. Je zit ${formatDuration(o.jailSeconds)} in de gevangenis.${broke}` };
+    }
+    return { tone: "neutraal", message: `Het alarm ging af. Je bent weggekomen.${broke}` };
+  });
+}
+
+export async function buyCar(ctx: Ctx, { playerId, key, modelId }: Input & { modelId: string }): Promise<ActionResult> {
+  const model = carModel(modelId);
+  if (!model) throw new GameError("Deze auto staat niet in de showroom.");
+  return runPlayerAction(ctx, { playerId, key, action: "buyCar" }, async (tx, player, now) => {
+    await assertFree(tx, playerId, now);
+    await assertGarageSpace(tx, playerId);
+    await post(tx, now, "AUTO_GEKOCHT", [
+      { account: { playerId, kind: "CASH" }, amount: -model.price },
+      { account: { system: "PUT_AUTOHANDEL" }, amount: model.price },
+    ], model.name);
+    await tx.car.create({ data: { playerId, modelId, damage: 0, country: player.country, createdAt: now } });
+    return { tone: "goed", message: `${model.name} gekocht. Hij staat in je garage.` };
+  });
+}
+
+export async function handleCar(ctx: Ctx, { playerId, key, carId, what }: Input & { carId: string; what: "sell" | "repair" }): Promise<ActionResult> {
+  return runPlayerAction(ctx, { playerId, key, action: `car:${what}` }, async (tx, player, now) => {
+    await assertFree(tx, playerId, now);
+    const car = /^[0-9a-f-]{36}$/i.test(carId) ? await tx.car.findFirst({ where: { id: carId, playerId } }) : null;
+    const model = car && carModel(car.modelId);
+    if (!car || !model) throw new GameError("Deze auto heb je niet meer.");
+    if (car.country !== player.country) throw new GameError(`Deze auto staat in ${car.country}. Reis daar eerst heen.`);
+    if (what === "repair") {
+      if (car.damage === 0) throw new GameError("Deze auto heeft geen schade.");
+      const cost = repairPrice(model.price, car.damage);
+      await post(tx, now, "REPARATIE", [
+        { account: { playerId, kind: "CASH" }, amount: -cost },
+        { account: { system: "PUT_AUTOHANDEL" }, amount: cost },
+      ], model.name);
+      await tx.car.update({ where: { id: car.id }, data: { damage: 0 } });
+      return { tone: "goed", message: `${model.name} gerepareerd voor ${formatMoney(cost)}.` };
+    }
+    const price = sellPrice(model.price, car.damage);
+    await tx.car.delete({ where: { id: car.id } });
+    await post(tx, now, "AUTO_VERKOCHT", [
+      { account: { system: "BRON_AUTOHANDEL" }, amount: -price },
+      { account: { playerId, kind: "CASH" }, amount: price },
+    ], model.name);
+    return { tone: "goed", message: `${model.name} verkocht voor ${formatMoney(price)}.` };
+  });
+}

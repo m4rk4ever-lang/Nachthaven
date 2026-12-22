@@ -2,7 +2,11 @@ import { db, type Tx } from "./db";
 import { GameError } from "./errors";
 
 /** Bronnen maken geld, putten laten geld verdwijnen. Elke fase voegt er toe. */
-export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL"] as const;
+export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL",
+  "BRON_GIJZELING", "BRON_AUTOHANDEL", "BRON_SMOKKEL", "BRON_PIMPEN",
+  "PUT_WINKEL", "PUT_AUTOHANDEL", "PUT_BORG", "PUT_SMOKKEL", "PUT_RAMEN",
+  "BRON_OWNER", "PUT_OWNER",
+] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];
 
 export type AccountRef = { playerId: string; kind: "CASH" | "BANK" } | { system: SystemAccount };

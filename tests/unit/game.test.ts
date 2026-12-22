@@ -82,7 +82,7 @@ describe("weergave", () => {
 });
 
 it("gebruikt de wachttijden uit de opdracht", () => {
-  expect(Object.values(COOLDOWNS).map((c) => c.seconds)).toEqual([90, 300, 300, 300, 1800, 7200, 10800, 43200, 86400]);
+  expect(Object.values(COOLDOWNS).map((c) => c.seconds)).toEqual([90, 300, 300, 300, 1800, 7200, 10800, 43200, 4500, 86400]);
 });
 
 describe("rondes", () => {

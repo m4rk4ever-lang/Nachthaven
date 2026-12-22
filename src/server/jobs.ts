@@ -1,4 +1,4 @@
-import { JOBS, RANKS, REFERRAL, SECURITY } from "@/config/balance";
+import { JOBS, RANKS, REFERRAL, SECURITY, SMUGGLE } from "@/config/balance";
 import { dueRounds } from "@/game/rounds";
 import { lockPlayers } from "./action";
 import type { Ctx } from "./context";
@@ -64,6 +64,7 @@ async function cleanup(tx: Tx, roundAt: Date) {
   await tx.session.deleteMany({ where: { expiresAt: { lte: roundAt } } });
   await tx.emailToken.deleteMany({ where: { expiresAt: { lte: roundAt } } });
   await tx.actionRequest.deleteMany({ where: { createdAt: { lt: keysBefore } } });
+  await tx.smugglePrice.deleteMany({ where: { hourAt: { lt: new Date(roundAt.getTime() - SMUGGLE.keepPriceHours * 3_600_000) } } });
   await tx.rateLimit.deleteMany({ where: { windowStart: { lt: dayAgo } } });
 }
 

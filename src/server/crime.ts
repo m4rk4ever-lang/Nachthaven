@@ -1,4 +1,4 @@
-import { findCrime, rollCrime } from "@/game/crime";
+import { findCrime, rollCrime, type CrimeKind } from "@/game/crime";
 import { formatDuration, formatMoney } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
 import { runPlayerAction, type ActionResult } from "./action";
@@ -9,15 +9,15 @@ import { assertFree, useCooldown } from "./timers";
 
 export async function commitCrime(
   ctx: Ctx,
-  input: { playerId: string; crimeId: string; key: string },
+  input: { playerId: string; crimeId: string; key: string; kind?: CrimeKind },
 ): Promise<ActionResult> {
-  const { playerId, crimeId, key } = input;
-  const crime = findCrime(crimeId);
-  if (!crime) throw new GameError("Kies een misdaad.");
+  const { playerId, crimeId, key, kind = "crime" } = input;
+  const crime = findCrime(crimeId, kind);
+  if (!crime) throw new GameError(kind === "crime" ? "Kies een misdaad." : "Kies een doelwit.");
 
-  return runPlayerAction(ctx, { playerId, key, action: "crime" }, async (tx, player, now) => {
+  return runPlayerAction(ctx, { playerId, key, action: kind }, async (tx, player, now) => {
     await assertFree(tx, playerId, now);
-    await useCooldown(tx, playerId, "crime", now);
+    await useCooldown(tx, playerId, kind, now);
 
     const id = { playerId_crimeId: { playerId, crimeId } };
     const stat = (await tx.crimeStat.findUnique({ where: id })) ?? { attempts: 0, successes: 0 };
@@ -46,9 +46,9 @@ export async function commitCrime(
       await post(
         tx,
         now,
-        "MISDAAD",
+        kind === "crime" ? "MISDAAD" : "GIJZELING",
         [
-          { account: { system: "BRON_MISDAAD" }, amount: -outcome.reward },
+          { account: { system: kind === "crime" ? "BRON_MISDAAD" : "BRON_GIJZELING" }, amount: -outcome.reward },
           { account: { playerId, kind: "CASH" }, amount: outcome.reward },
         ],
         crime.name,

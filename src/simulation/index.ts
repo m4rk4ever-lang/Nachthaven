@@ -16,6 +16,7 @@ import { secureRng } from "@/game/random";
 import { rankIndex } from "@/game/ranks";
 import { createPlayer } from "@/server/account";
 import { moveBetweenOwnAccounts, transferToPlayer } from "@/server/bank";
+import { extraActivity } from "@/server/bots";
 import type { Ctx } from "@/server/context";
 import { commitCrime } from "@/server/crime";
 import { db } from "@/server/db";
@@ -32,11 +33,11 @@ process.env.DATABASE_URL = url;
 
 const DAY = 86_400_000;
 const T0 = Date.parse("2026-01-01T00:00:00Z");
-/** Misdaden per dag: af en toe, dagelijks en fanatiek. Gemiddeld 11. */
+/** Beurten per dag: af en toe, dagelijks en fanatiek. Een beurt is een misdaad en vaak nog iets anders. */
 const HABITS = [
-  { share: 60, crimes: 4 },
-  { share: 30, crimes: 12 },
-  { share: 10, crimes: 50 },
+  { share: 60, crimes: 3 },
+  { share: 30, crimes: 9 },
+  { share: 10, crimes: 30 },
 ];
 
 interface Sim {
@@ -96,7 +97,11 @@ async function playDay(sim: Sim, all: Sim[], dayStart: number) {
       if (result.tone === "goed") exp.successes++;
       sim.exp.set(crimeId, exp);
     }
-    sim.time += (90 + randomInt(60)) * 1_000; // soms nog in de gevangenis: dan volgt een weigering
+    if (randomInt(3) > 0) {
+      actions++;
+      await extraActivity(ctx, playerId);
+    }
+    sim.time += (90 + randomInt(600)) * 1_000; // soms nog in de gevangenis: dan volgt een weigering
   }
   sim.time += 180_000;
 
@@ -154,12 +159,19 @@ const { drift } = await one(db.$queryRaw<{ drift: bigint }[]>`
   SELECT COUNT(*)::bigint AS drift FROM (
     SELECT a."id" FROM "Account" a LEFT JOIN "LedgerEntry" e ON e."accountId" = a."id" WHERE a."kind" <> 'SYSTEM'
     GROUP BY a."id" HAVING a."balance" <> COALESCE(SUM(e."amount"), 0)) d`);
-// Onafhankelijk van het grootboek: uit de misdaadlog, het aantal spelers en de referrals.
+const flows = await db.$queryRaw<{ code: string; amount: bigint }[]>`
+  SELECT a."code", -SUM(e."amount")::bigint AS amount FROM "Account" a JOIN "LedgerEntry" e ON e."accountId" = a."id"
+  WHERE a."kind" = 'SYSTEM' GROUP BY 1 ORDER BY 2 DESC`;
+const flow = (code: string) => flows.find((f) => f.code === code)?.amount ?? 0n;
+const unexplained = supply - flows.reduce((sum, f) => sum + f.amount, 0n);
+// Onafhankelijk van het grootboek: de misdaadlog, het aantal spelers en de referrals.
 const crime = await db.crimeAttempt.aggregate({ _sum: { reward: true }, _count: true });
-const fromCrime = crime._sum.reward ?? 0n;
-const fromStart = BigInt(PLAYERS) * START.cash;
-const fromReferral = BigInt(await db.referral.count({ where: { rewardedAt: { not: null } } })) * REFERRAL.reward;
-const unexplained = supply - fromCrime - fromStart - fromReferral;
+const referrals = BigInt(await db.referral.count({ where: { rewardedAt: { not: null } } }));
+const logsMatch =
+  flow("BRON_MISDAAD") + flow("BRON_GIJZELING") === (crime._sum.reward ?? 0n) &&
+  flow("BRON_START") === BigInt(PLAYERS) * START.cash &&
+  flow("BRON_REFERRAL") === referrals * REFERRAL.reward;
+const { overloaded } = (await db.$queryRaw<{ overloaded: bigint }[]>`SELECT COUNT(*)::bigint AS overloaded FROM "Item" WHERE "quantity" < 0`)[0]!;
 const snapshot = await db.economySnapshot.findFirstOrThrow({ orderBy: { roundAt: "desc" } });
 const players = await db.player.findMany({ select: { rankPoints: true } });
 const ranks = RANKS.map((r, i) => [r.name, players.filter((p) => rankIndex(p.rankPoints) === i).length] as const);
@@ -170,19 +182,19 @@ const checks: [string, boolean][] = [
   ["Geen negatief saldo, nu en op elk moment", lowest >= 0n && lowestEver >= 0n],
   ["Elk saldo is gelijk aan de som van zijn boekingen", drift === 0n],
   ["Geen onverklaard geld", unexplained === 0n],
+  ["Misdaadlog, startgeld en referrals kloppen met het grootboek", logsMatch],
+  ["Geen negatieve voorraad", overloaded === 0n],
   ["Uurtelling klopt met de saldo's", snapshot.moneySupply === supply],
 ];
 console.log(`# Simulatie: ${formatNumber(PLAYERS)} spelers, ${DAYS} dagen
 
 - Acties: ${formatNumber(actions)}, waarvan netjes geweigerd: ${formatNumber(refused)}
-- Misdaden: ${formatNumber(crime._count)}
+- Misdaden, gijzelingen en autodiefstallen: ${formatNumber(crime._count)}
 - Duur: ${Math.round((Date.now() - started) / 1000)} s
 
 | Herkomst | Bedrag |
 |---|---:|
-| Startgeld | ${formatMoney(fromStart)} |
-| Misdaad | ${formatMoney(fromCrime)} |
-| Referrals | ${formatMoney(fromReferral)} |
+${flows.map((f) => `| ${f.code} | ${formatMoney(f.amount)} |`).join("\n")}
 | **In omloop** | **${formatMoney(supply)}** |
 | Onverklaard | ${formatMoney(unexplained)} |
 

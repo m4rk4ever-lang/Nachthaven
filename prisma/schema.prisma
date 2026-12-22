@@ -94,7 +94,15 @@ model Player {
   bullets    Int        @default(0)
   country    String
   createdAt  DateTime   @db.Timestamptz(3)
+  /// Uitbreekervaring in basispunten op tijdstip breakoutAt. Daalt met de tijd.
+  breakoutBp  Int       @default(0)
+  breakoutAt  DateTime? @db.Timestamptz(3)
+  /// Laatste hele uur waarin smokkelen meetelde voor rang.
+  smuggleHour DateTime? @db.Timestamptz(3)
 
+  cars              Car[]
+  items             Item[]
+  pimp              PimpState?
   user              User             @relation(fields: [userId], references: [id])
   accounts          Account[]
   cooldowns         Cooldown[]
@@ -234,6 +242,47 @@ model Referral {
   referrer   Player    @relation("referrer", fields: [referrerId], references: [id], onDelete: Cascade)
 
   @@index([referrerId])
+}
+
+model Car {
+  id        String   @id @default(uuid()) @db.Uuid
+  playerId  String   @db.Uuid
+  modelId   String
+  /// Schade in procenten, 0 tot en met 99.
+  damage    Int
+  country   String
+  createdAt DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+}
+
+/// Gereedschap, vliegtuigen en smokkelwaar.
+model Item {
+  playerId String @db.Uuid
+  itemId   String
+  quantity Int
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, itemId])
+}
+
+model PimpState {
+  playerId  String   @id @db.Uuid
+  street    Int      @default(0)
+  windows   Int      @default(0)
+  /// Tot dit tijdstip is alles uitbetaald.
+  settledAt DateTime @db.Timestamptz(3)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+}
+
+model SmugglePrice {
+  hourAt  DateTime @db.Timestamptz(3)
+  country String
+  goodId  String
+  price   BigInt
+
+  @@id([hourAt, country, goodId])
 }
 
 /// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.
