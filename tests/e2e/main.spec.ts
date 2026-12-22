@@ -217,3 +217,20 @@ test("fase 5: casino, lobby en handjedruk", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Lobby openen" })).toBeVisible();
   for (const path of ["/races", "/loterij", "/handjedruk", "/casino", "/casino/poker"]) expect((await page.goto(path))!.status()).toBe(200);
 });
+
+test("fase 6: eigendommen, plattegrond, beurs en marktplaats", async ({ page }) => {
+  await register(page, unique("zes"));
+  await page.goto("/eigendommen");
+  await page.getByLabel("Aantal Hout").fill("0");
+  await expect(page.getByRole("button", { name: "Kopen: Hout" })).toBeDisabled();
+  await page.goto("/plattegrond");
+  await page.getByRole("link", { name: /^Spot 12,/ }).click();
+  await expect(page.getByRole("heading", { name: "Spot 12" })).toBeVisible();
+  await page.goto("/hoofdkwartier");
+  await expect(page.getByText("Spots en land")).toBeVisible();
+  for (const path of ["/landowner", "/beurs", "/marktplaats"]) {
+    expect((await page.goto(path))!.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+});

@@ -9,6 +9,8 @@ import { runPlayerAction, type ActionResult } from "./action";
 import type { Ctx } from "./context";
 import { db, type Tx } from "./db";
 import { GameError } from "./errors";
+import { loseEstate, spotCount } from "./estate";
+import { loseTrade } from "./market";
 import { post, type Posting } from "./ledger";
 import { assertFree, assertNotHidden, useCooldown } from "./timers";
 
@@ -63,8 +65,8 @@ export async function attack(ctx: Ctx, { playerId, key, targetName }: Input & { 
         { account: { playerId, kind: "CASH" }, amount: loot },
       ], `${player.name} valt ${target.name} aan`);
     }
-    // Spots komen in fase 6. Tot die tijd geldt 30 minuten.
-    await tx.player.update({ where: { id: targetId }, data: { protectedUntil: after(now, protectionSeconds(0)) } });
+    // 30 minuten, of 45 bij meer dan 5 spots.
+    await tx.player.update({ where: { id: targetId }, data: { protectedUntil: after(now, protectionSeconds(await spotCount(tx, targetId))) } });
     await tx.player.update({ where: { id: playerId }, data: { rankPoints: { increment: ATTACK.rankPoints } } });
     return { tone: "goed", message: loot > 0n ? `Gelukt. Je steelt ${formatMoney(loot)} van ${target.name}.` : `Gelukt, maar ${target.name} had geen contant geld.` };
   });
@@ -125,6 +127,9 @@ async function die(tx: Tx, now: Date, killer: Player, target: Player): Promise<b
   if (real.length > 0) await post(tx, now, "MOORD", real, target.name);
 
   await tx.crimeStat.deleteMany({ where: { playerId: target.id, crimeId: { not: "pimpen" } } });
+  // Eerst het aanbod op de marktplaats, daarna pas de voorwerpen zelf.
+  await loseTrade(tx, target.id);
+  await loseEstate(tx, target.id);
   await tx.car.deleteMany({ where: { playerId: target.id } });
   await tx.item.deleteMany({ where: { playerId: target.id } });
   await tx.casinoObject.updateMany({ where: { ownerId: target.id }, data: { ownerId: null, profit: 0n } });

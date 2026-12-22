@@ -26,6 +26,16 @@ export const MENU: MenuSection[] = [
       { path: "garage", name: "Garage" },
       { path: "reizen", name: "Reizen" },
       { path: "smokkelen", name: "Smokkelen" },
+      { path: "marktplaats", name: "Marktplaats" },
+      { path: "beurs", name: "Beurs" },
+    ],
+  },
+  {
+    name: "Bezit",
+    pages: [
+      { path: "eigendommen", name: "Eigendommen" },
+      { path: "plattegrond", name: "Plattegrond" },
+      { path: "landowner", name: "Landowner" },
     ],
   },
   {

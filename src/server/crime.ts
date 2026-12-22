@@ -1,9 +1,11 @@
 import { findCrime, rollCrime, type CrimeKind } from "@/game/crime";
+import { findMaterial } from "@/game/estate";
 import { formatDuration, formatMoney } from "@/game/format";
 import { rankProgress } from "@/game/ranks";
 import { runPlayerAction, type ActionResult } from "./action";
 import type { Ctx } from "./context";
 import { GameError } from "./errors";
+import { changeItem } from "./items";
 import { post } from "./ledger";
 import { assertFree, useCooldown } from "./timers";
 
@@ -58,7 +60,10 @@ export async function commitCrime(
       const before = rankProgress(player.rankPoints);
       const after = rankProgress(points);
       const promoted = after.index > before.index ? ` Je bent nu ${after.name}.` : "";
-      return { tone: "goed", message: `Gelukt. Je pakt ${formatMoney(outcome.reward)} contant.${promoted}` };
+      const found = findMaterial(ctx.rng);
+      if (found) await changeItem(tx, playerId, found.id, 1);
+      const extra = found ? ` Je vindt ook: ${found.name.toLowerCase()}.` : "";
+      return { tone: "goed", message: `Gelukt. Je pakt ${formatMoney(outcome.reward)} contant.${extra}${promoted}` };
     }
 
     if (outcome.jailSeconds > 0) {

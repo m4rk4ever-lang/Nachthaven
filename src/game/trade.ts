@@ -1,10 +1,10 @@
-import { COOLDOWNS, GOODS, PIMP, PLANES, RANKS } from "@/config/balance";
+import { COOLDOWNS, GOODS, LAND, PIMP, PLANES, RANKS } from "@/config/balance";
 import { rankIndex } from "./ranks";
 
 type Owned = (id: string) => number;
 
 export const bestPlane = (owned: Owned) => PLANES.findLast((p) => owned(p.id) > 0);
-export const travelSeconds = (owned: Owned) => bestPlane(owned)?.travelSeconds ?? COOLDOWNS.travel.seconds;
+export const travelSeconds = (owned: Owned) => (owned(LAND.jet.id) > 0 ? LAND.jet.travelSeconds : undefined) ?? bestPlane(owned)?.travelSeconds ?? COOLDOWNS.travel.seconds;
 
 /** Hoeveel je van deze soort nog kunt meenemen. */
 export function roomFor(kind: "drink" | "drugs", rankPoints: number, owned: Owned): number {

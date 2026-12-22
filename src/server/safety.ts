@@ -5,6 +5,7 @@ import { runPlayerAction, type ActionResult } from "./action";
 import { findTarget } from "./combat";
 import type { Ctx } from "./context";
 import type { Tx } from "./db";
+import { spotCount } from "./estate";
 import { GameError } from "./errors";
 import { post, type SystemAccount } from "./ledger";
 import { assertFree, assertNotHidden, useCooldown } from "./timers";
@@ -28,7 +29,7 @@ export async function buyProtection(ctx: Ctx, { playerId, key }: Input): Promise
   return runPlayerAction(ctx, { playerId, key, action: "protection" }, async (tx, player, now) => {
     await assertFree(tx, playerId, now);
     if (player.protectedUntil && player.protectedUntil > now) throw new GameError("Je hebt al bescherming.");
-    const seconds = protectionSeconds(0); // Spots komen in fase 6.
+    const seconds = protectionSeconds(await spotCount(tx, playerId));
     await pay(tx, now, playerId, "BESCHERMING", "PUT_BESCHERMING", PROTECTION.price);
     await tx.player.update({ where: { id: playerId }, data: { protectedUntil: new Date(now.getTime() + seconds * 1_000) } });
     return { tone: "goed", message: `Je bent ${formatDuration(seconds)} beschermd tegen Attack.` };

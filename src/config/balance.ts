@@ -72,6 +72,7 @@ export const COOLDOWNS = {
   organizedCrime: { name: "Georganiseerde misdaad", seconds: 12 * HOUR, phase: 5 },
   attack: { name: "Attack", seconds: 10 * MINUTE, phase: 3 }, // [START]
   familyWar: { name: "Familie aanvallen", seconds: HOUR, phase: 4 }, // [START]
+  spotAttack: { name: "Spot aanvallen", seconds: HOUR, phase: 6 }, // [START]
   range: { name: "Schietbaan", seconds: 10 * MINUTE, phase: 3 }, // [START]
   hide: { name: "Onderduiken", seconds: 12 * HOUR, phase: 3 }, // [START]
   travel: { name: "Reizen", seconds: 75 * MINUTE, phase: 2 },
@@ -483,6 +484,77 @@ export const RACE = {
   circuitPrizes: [60, 30, 10], // [START]
 } as const;
 
+// --- Bezit en handel (fase 6) -------------------------------------------------
+
+/** [START] Voorwerpen om eigendommen te upgraden. Je koopt ze, vindt ze bij misdaden of handelt erin. */
+export const MATERIALS = [
+  { id: "hout", name: "Hout", price: 1_000n, findWeight: 60 },
+  { id: "staal", name: "Staal", price: 5_000n, findWeight: 28 },
+  { id: "glas", name: "Glas", price: 25_000n, findWeight: 10 },
+  { id: "marmer", name: "Marmer", price: 100_000n, findWeight: 2 },
+] as const;
+/** Kans om bij een geslaagde misdaad een voorwerp te vinden. */
+export const FIND_CHANCE_BP = 600; // [START]
+
+/** 18 uur en 2 voorwerpen per level komen uit de opdracht. Prijzen en beloningen zijn [START]. */
+export const PROPERTY = { upgradeHours: 18, itemsPerLevel: 2, maxLevel: 4, rankPoints: 10 } as const;
+export const PROPERTIES = [
+  { id: "kiosk", name: "Kiosk", price: 20_000n, material: "hout", reward: 25_000n },
+  { id: "garagebox", name: "Garagebox", price: 100_000n, material: "staal", reward: 130_000n },
+  { id: "restaurant", name: "Restaurant", price: 500_000n, material: "glas", reward: 650_000n },
+  { id: "hotel", name: "Hotel", price: 2_000_000n, material: "marmer", reward: 2_600_000n },
+] as const;
+
+/** [START] De plattegrond: per land een raster met spots. */
+export const MAP = {
+  columns: 8,
+  rows: 5,
+  price: 100_000n,
+  maxSpots: 20,
+  /** Gebouwen per niveau. Niveau 0 is lege grond. */
+  buildings: [
+    { id: "grond", name: "Lege grond", price: 0n, income: 0n },
+    { id: "buurtwinkel", name: "Buurtwinkel", price: 60_000n, income: 600n },
+    { id: "kantoor", name: "Kantoor", price: 250_000n, income: 2_800n },
+    { id: "toren", name: "Toren", price: 1_000_000n, income: 12_000n },
+  ],
+  maxHours: 24,
+  attackBullets: 200,
+  minChanceBp: 1_500,
+  maxChanceBp: 8_000,
+  protectionHours: 12,
+  rankPoints: 8,
+} as const;
+
+/** [START] Eén landowner per land. */
+export const LAND = {
+  price: 25_000_000n,
+  incomePerHour: 60_000n,
+  maxHours: 48,
+  jet: { id: "privejet", name: "Privévliegtuig", price: 5_000_000n, travelSeconds: 15 * MINUTE },
+  robbery: { baseChanceBp: 3_500, minChanceBp: 1_000, maxChanceBp: 7_000, lootBp: { min: 2_500, max: 6_000 }, bullets: 100, rankPoints: 40, jailSeconds: { min: 60, max: 180 } },
+} as const;
+
+/** [START] Bedachte bedrijven. `swing` is de grootste koersbeweging per uur, in basispunten. */
+export const STOCKS = [
+  { id: "kade", name: "Kadewerk", start: 120, swing: 150 },
+  { id: "zout", name: "Zoutman Transport", start: 340, swing: 250 },
+  { id: "lamp", name: "Lamplicht Energie", start: 85, swing: 400 },
+  { id: "brouw", name: "Brouwerij De Boei", start: 210, swing: 200 },
+  { id: "staalwerk", name: "Staalwerk Noord", start: 560, swing: 300 },
+  { id: "vonktech", name: "VonkTech", start: 1_500, swing: 700 },
+] as const;
+export const EXCHANGE = {
+  /** Kosten bij kopen en bij verkopen. Zo is handelen op toeval nooit gratis geld. */
+  feeBp: 100, // [START]
+  /** Onder deze koers gaat het bedrijf failliet: aandelen worden waardeloos en er komt een nieuw bedrijf. */
+  bankruptBelow: 10, // [START]
+  maxShares: 1_000_000, // [START]
+  historyHours: 72,
+} as const;
+
+export const MARKET = { feeBp: 200, maxListings: 10, maxPrice: 1_000_000_000_000n, days: 7 } as const; // [START]
+
 export const BANK = {
   /** Grootste bedrag per opdracht. Ruim binnen BIGINT. */
   maxAmount: 1_000_000_000_000_000n,
@@ -532,6 +604,16 @@ const BOT_EXTRA = Array.from({ length: 160 }, (_, i) => `${BOT_FIRST[i % 32]}_${
 
 /** Computerspelers. Ze spelen via dezelfde regels als echte spelers. */
 export const BOTS = {
+  /** Bots laten ruimte over, zodat een speler altijd kan instappen. */
+  freeSpots: 14, // [START] per land
+  maxSpots: 4, // [START]
+  maxLands: 3, // [START]
+  maxCasinoObjects: 4, // [START] per land
+  spotAttackOneIn: 40, // [START]
+  landRobOneIn: 120, // [START]
+  /** Bots kopen pas na deze tijd van de marktplaats. Zo krijgen spelers de eerste keus. */
+  marketMinutes: 90, // [START]
+  maxSameListings: 8, // [START]
   /** Elke ronde van de worker (15 s) doet een bot met kans 1 op `oneIn` iets. */
   oneIn: 40, // [START] gemiddeld elke 10 minuten
   depositOneIn: 4, // [START]
@@ -563,5 +645,6 @@ export const JOBS = {
   bulletFactory: 5 * MINUTE,
   lottery: 24 * HOUR,
   staleGames: 15 * MINUTE,
+  exchange: HOUR,
   cleanup: 24 * HOUR,
 } as const;

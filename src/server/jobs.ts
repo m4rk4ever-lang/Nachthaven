@@ -5,6 +5,7 @@ import type { Ctx } from "./context";
 import { db, type Tx } from "./db";
 import { lotteryDraw } from "./casino";
 import { familyHour } from "./family";
+import { exchangeRound, expireListings } from "./market";
 import { expireLobbies } from "./lobby";
 import { expireChallenges } from "./race";
 import { post, prepareSystemAccounts } from "./ledger";
@@ -92,9 +93,11 @@ const ALL: Job[] = [
     name: "staleGames",
     run: async (tx, _roundAt, now) => {
       await expireLobbies(tx, now);
+      await expireListings(tx, now);
       await expireChallenges(tx, new Date(now.getTime() - 24 * 3_600_000), now);
     },
   },
+  { name: "exchange", run: (tx, roundAt, now, ctx) => exchangeRound(ctx.rng)(tx, roundAt, now) },
   { name: "cleanup", run: cleanup },
 ];
 

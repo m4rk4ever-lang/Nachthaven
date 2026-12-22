@@ -12,6 +12,7 @@ export const SYSTEM_ACCOUNTS = ["BRON_START", "BRON_MISDAAD", "BRON_REFERRAL",
   "BRON_GROEP", "PUT_GROEP", "BRON_CASINO", "PUT_CASINO", "PUT_TUNEN", "PUT_LOTERIJ",
   // In bewaring: lopende spellen, uitdagingen en de loterijpot.
   "KLUIS_CASINO", "KLUIS_UITDAGING", "KLUIS_LOTERIJ",
+  "PUT_EIGENDOM", "BRON_EIGENDOM", "PUT_GROND", "BRON_GROND", "PUT_LAND", "BRON_LAND", "PUT_BEURS", "BRON_BEURS", "PUT_MARKT",
   "BRON_OWNER", "PUT_OWNER",
 ] as const;
 export type SystemAccount = (typeof SYSTEM_ACCOUNTS)[number];

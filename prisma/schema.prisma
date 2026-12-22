@@ -124,6 +124,13 @@ model Player {
   bountiesPlaced    Bounty[]          @relation("placer")
   bountiesOnMe      Bounty[]          @relation("bountyTarget")
   reveals           BountyReveal[]
+  /// Betaalde credits (fase 7). Nooit inwisselbaar voor echt geld.
+  credits           Int            @default(0)
+  properties        Property[]
+  spots             Spot[]
+  lands             Land[]
+  shares            StockHolding[]
+  listings          Listing[]
   lobby             LobbyMember?
   casinoHand        CasinoHand?
   casinoObjects     CasinoObject[]
@@ -602,6 +609,85 @@ model GameLog {
   createdAt DateTime @db.Timestamptz(3)
 
   @@index([kind, id(sort: Desc)])
+}
+
+model Property {
+  playerId   String    @db.Uuid
+  kind       String
+  level      Int       @default(0)
+  /// Vanaf dit tijdstip mag de volgende upgrade.
+  readyAt    DateTime  @db.Timestamptz(3)
+  sold       Int       @default(0)
+  player     Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, kind])
+}
+
+/// Eén vak op de plattegrond. Een rij bestaat pas na de eerste aankoop.
+model Spot {
+  country        String
+  number         Int
+  ownerId        String?   @db.Uuid
+  building       Int       @default(0)
+  /// Tot dit tijdstip is alles uitbetaald.
+  settledAt      DateTime  @db.Timestamptz(3)
+  protectedUntil DateTime? @db.Timestamptz(3)
+  owner          Player?   @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@id([country, number])
+  @@index([ownerId])
+}
+
+model Land {
+  country   String   @id
+  ownerId   String?  @db.Uuid
+  /// Opbrengst die klaarstaat. Pas geld als iemand het ophaalt of rooft.
+  pending   BigInt   @default(0)
+  settledAt DateTime @db.Timestamptz(3)
+  owner     Player?  @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+}
+
+model StockPrice {
+  stockId String
+  roundAt DateTime @db.Timestamptz(3)
+  price   Int
+
+  @@id([stockId, roundAt])
+}
+
+model StockHolding {
+  playerId String @db.Uuid
+  stockId  String
+  quantity Int
+  /// Wat de speler ervoor betaalde, inclusief kosten.
+  cost     BigInt
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, stockId])
+}
+
+enum ListingKind {
+  CAR
+  ITEM
+  CREDITS
+}
+
+/// Aanbod op de marktplaats. Voorwerpen en credits zijn al van de verkoper af, auto's zijn geblokkeerd.
+model Listing {
+  id        String      @id @default(uuid()) @db.Uuid
+  sellerId  String      @db.Uuid
+  kind      ListingKind
+  itemId    String?
+  carId     String?     @unique @db.Uuid
+  quantity  Int         @default(1)
+  price     BigInt
+  createdAt DateTime    @db.Timestamptz(3)
+  seller    Player      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([sellerId])
 }
 
 /// Eén rij per uitgevoerde ronde. De sleutel voorkomt dat een ronde dubbel loopt.

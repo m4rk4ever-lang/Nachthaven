@@ -25,6 +25,7 @@ export async function usableCar(tx: Tx, playerId: string, country: string, carId
   return car;
 }
 export async function assertCarFree(tx: Tx, playerId: string, carId: string, ignore?: string) {
+  if (await tx.listing.findUnique({ where: { carId } })) throw new GameError("Deze auto staat te koop op de marktplaats.");
   if (await tx.challenge.findFirst({ where: { creatorId: playerId, carId, id: ignore ? { not: ignore } : undefined } })) throw new GameError("Deze auto staat ingezet bij een uitdaging.");
 }
 const damageCar = async (tx: Tx, ctx: Ctx, car: Car) =>

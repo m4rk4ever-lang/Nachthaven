@@ -2,7 +2,7 @@
 
 Tekstgebaseerde multiplayer maffia-RPG voor de browser. Next.js, TypeScript, PostgreSQL, Prisma, Tailwind.
 
-**Stand: fase 5.** Account, rangen, grootboek, misdaad en bank. Auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen. Winkel, Attack, detective, moord, premies, politie, ziekenhuis en veiligheid. Families met rollen, bank, gebouwen, energie, uurloon, oorlog en forum. Groepsmisdaden met lobby's, casino met eigenaren, loterij, handjedruk en races.
+**Stand: fase 6.** Account, rangen, grootboek, misdaad en bank. Auto's, gijzelen, pimpen, gevangenis, reizen en smokkelen. Winkel, Attack, detective, moord, premies, politie, ziekenhuis en veiligheid. Families met rollen, bank, gebouwen, energie, uurloon, oorlog en forum. Groepsmisdaden met lobby's, casino met eigenaren, loterij, handjedruk en races. Eigendommen, plattegrond met spots, landowner, beurs en marktplaats.
 
 ## Zonder installatie spelen (solo)
 
@@ -80,7 +80,7 @@ GitHub draait dit bij elke push naar `main`, plus de migraties en de Docker-buil
 
 ## Bots
 
-De worker laat 200 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, wapens kopen, aanvallen, politie schieten, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. Ze hebben tien eigen families en nemen iedereen aan die zich meldt. Bots kunnen echte spelers aanvallen en vermoorden en familieoorlog voeren, volgens dezelfde regels. Ze vullen open lobby's aan en nemen uitdagingen aan. `Player.isBot` houdt hun data apart, bijvoorbeeld:
+De worker laat 200 computerspelers meespelen: misdaden plegen, gijzelen, auto's stelen en verkopen, pimpen, uitbreken, reizen, smokkelen, wapens kopen, aanvallen, politie schieten, storten, overmaken en vriendschapsverzoeken accepteren. Aantal en tempo staan onder `BOTS` in `balance.ts`. Ze gebruiken dezelfde servercode als echte spelers. Ze hebben tien eigen families en nemen iedereen aan die zich meldt. Bots kunnen echte spelers aanvallen en vermoorden en familieoorlog voeren, volgens dezelfde regels. Ze spelen alle casinospellen en kopen casino-objecten, eigendommen, spots, land en aandelen. Ze handelen op de marktplaats. Ze laten altijd spots, landen en casino-objecten over voor spelers. Ze vullen open lobby's aan en nemen uitdagingen aan. `Player.isBot` houdt hun data apart, bijvoorbeeld:
 
 ```sql
 SELECT p."isBot", c."crimeId", COUNT(*), AVG(c."success"::int) AS gelukt, SUM(c."reward") AS buit

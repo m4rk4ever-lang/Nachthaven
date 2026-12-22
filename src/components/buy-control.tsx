@@ -5,7 +5,7 @@ import { formatMoney } from "@/game/format";
 import { Submit } from "./forms";
 
 /** Aantal kiezen en kopen. Het aantal blijft staan na een aankoop. De server rekent zelf opnieuw. */
-export function BuyControl({ id, name, price, cash, max, locked }: { id: string; name: string; price: bigint; cash: bigint; max: number; locked: boolean }) {
+export function BuyControl({ id, name, price, cash, max, locked, action = "buyItem" }: { id: string; name: string; price: bigint; cash: bigint; max: number; locked: boolean; action?: string }) {
   const [text, setText] = useState("1");
   const amount = /^\d{1,5}$/.test(text) ? Number(text) : 0;
   const affordable = Number(cash / price > BigInt(max) ? BigInt(max) : cash / price);
@@ -31,7 +31,7 @@ export function BuyControl({ id, name, price, cash, max, locked }: { id: string;
           Max
         </button>
       </div>
-      <Submit name="do" value={`buyItem:${id}`} disabled={locked || amount < 1 || amount > max || total > cash} aria-label={`Kopen: ${name}`}>
+      <Submit name="do" value={`${action}:${id}`} disabled={locked || amount < 1 || amount > max || total > cash} aria-label={`Kopen: ${name}`}>
         {formatMoney(total)}
       </Submit>
     </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { allArt } from "@/art";
 import { CARS, CRIMES, GOODS, KIDNAPS, PLANES, TOOLS } from "@/config/balance";
+import { LAND, MAP, MATERIALS, PROPERTIES } from "@/config/balance";
 import { repairPrice, sellPrice, theftChanceBp } from "@/game/cars";
 import { breakoutExperience, breakoutRank, buyoutPrice } from "@/game/jail";
 import { pimpIncome, pimpPerAction, roomFor, travelSeconds } from "@/game/trade";
@@ -55,4 +56,8 @@ it("alles wat je kunt kopen of kiezen heeft een afbeelding", () => {
   const art = allArt();
   expect(art.cars).toEqual(expect.arrayContaining(CARS.map((c) => c.id)));
   expect(art.items).toEqual(expect.arrayContaining([...TOOLS, ...PLANES, ...GOODS, ...CRIMES, ...KIDNAPS].map((x) => x.id)));
+});
+
+it("elk eigendom, voorwerp en gebouw heeft een afbeelding", () => {
+  expect(allArt().items).toEqual(expect.arrayContaining([...PROPERTIES, ...MATERIALS, ...MAP.buildings, LAND.jet].map((x) => x.id)));
 });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Nachthaven</title>
-<meta name="claude:search" content="Nachthaven is a Dutch text-based mafia role-playing game for one player, in the style of classic browser crime games. The player commits crimes, steals cars, smuggles goods between countries, banks money, breaks others out of jail and climbs 15 ranks alongside 40 computer players. It has an owner mode with test cheats. Dark harbour-at-night look with orange lamps.">
+<meta name="claude:search" content="Nachthaven is a Dutch text-based mafia role-playing game for one player, in the style of classic browser crime games. The player commits crimes, steals cars, smuggles goods between countries, banks money, breaks others out of jail and climbs 15 ranks alongside 200 computer players. It has an owner mode with test cheats. Dark harbour-at-night look with orange lamps.">
 <style>
 /*FONT*/
 :root{color-scheme:dark;--water:#0a1315;--kade:#101d20;--staal:#182a2e;--lijn:#274046;--tekst:#e3eae6;--mist:#9db1ae;--lamp:#f5a53a;--goed:#7fcf9c;--slecht:#f0826d}
@@ -69,6 +69,7 @@ input.aantal:not([type=radio]){width:76px}select{font:inherit;color:inherit;widt
 .kaartspel{display:flex;flex-wrap:wrap;gap:5px}.kaartspel span{display:grid;place-items:center;width:clamp(40px,10.5vw,56px);height:80px;border-radius:5px;background:#f3efe2;color:#0a1315;font-size:20px;font-weight:700}.kaartspel .rood{color:#b3301f}.kaartspel .dicht{background:#5a1f33;border:3px solid #7a2f48}.kaartspel label{justify-items:center;cursor:pointer;padding:3px;border-radius:6px}.kaartspel label:has(:checked){background:var(--staal)}
 a.knop{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:4px;background:var(--lamp);color:var(--water);font-weight:600;text-decoration:none}.delen{display:grid;grid-template-columns:1fr 1fr;gap:10px}.snel button{line-height:1.25;padding:5px 2px;font-size:13px;font-weight:500;min-width:0}
 #toast{position:sticky;bottom:76px;z-index:3;padding:0 16px;pointer-events:none}#toast.laag{bottom:0}#toast .melding{max-width:868px;margin:0 auto 12px;background:var(--staal);padding:12px 16px;box-shadow:0 6px 24px #000a;border-radius:0 6px 6px 0}
+.kaartrij{display:grid;gap:20px;align-items:start}@media(min-width:1000px){.kaartrij{grid-template-columns:1fr 300px}}.raster{display:grid;gap:4px}.spot{min-height:0;aspect-ratio:1;padding:0;display:grid;place-items:center;overflow:hidden;font-size:13px;font-weight:500;background:var(--staal);border-radius:3px}.spot svg{display:block;width:100%}.spot.vrij{background:none;border-style:dashed;color:var(--mist)}.spot.mijn{border-color:var(--lamp)}.spot[aria-pressed]{outline:2px solid var(--tekst)}
 .koop{display:grid;gap:8px}.snel{display:flex;gap:6px}.snel button{flex:1;min-height:36px;padding:0}
 #cheats{position:sticky;bottom:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:10px 16px;background:var(--staal);border-top:2px solid var(--lamp)}#cheats button{flex:none}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}

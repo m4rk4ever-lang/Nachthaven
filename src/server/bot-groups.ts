@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { ARM_CLASSES, CASINO, DUNGEON, HIGHWAY, LOBBIES, ORGANIZED, WEAPONS, type LobbyKindId, type LobbyRole } from "@/config/balance";
+import { ARM_CLASSES, DUNGEON, HIGHWAY, LOBBIES, ORGANIZED, WEAPONS, type LobbyKindId, type LobbyRole } from "@/config/balance";
 import type { Player } from "@/generated/prisma/client";
 import { minimumFunds } from "@/game/group";
 import { moveBetweenOwnAccounts } from "./bank";
 import { buyCar, buyItem } from "./cars";
-import { buyTickets, play } from "./casino";
+import { buyTickets } from "./casino";
 import { buyBullets } from "./combat";
 import type { Ctx } from "./context";
 import { db } from "./db";
@@ -167,19 +167,15 @@ async function challenges(ctx: Ctx) {
   }
 }
 
-async function gamble(ctx: Ctx) {
-  const bot = pick(ctx, await db.player.findMany({ where: { isBot: true, accounts: { some: { kind: "CASH", balance: { gt: 2_000n } } } }, include: { accounts: true }, take: 80 }));
-  if (!bot) return;
-  const cash = bot.accounts.find((a) => a.kind === "CASH")!.balance;
-  const bet = cash / 50n;
-  const [game, choice] = pick(ctx, [["fruit", ""], ["roulette", "rood"], ["war", ""], ["punto", "speler"], ["number", "7"]] as const)!;
-  if (ctx.rng(4) === 0 && cash > 10_000n) await tried(() => buyTickets(ctx, { playerId: bot.id, amount: String(1 + ctx.rng(5)), key: key() }));
-  if (bet >= CASINO.minBet && bet <= CASINO.houseMaxBet) await tried(() => play(ctx, { playerId: bot.id, game, bet: String(bet), pick: choice, key: key() }));
+async function lottery(ctx: Ctx) {
+  if (ctx.rng(4) !== 0) return;
+  const bot = pick(ctx, await db.player.findMany({ where: { isBot: true, accounts: { some: { kind: "CASH", balance: { gt: 10_000n } } } }, take: 200 }));
+  if (bot) await tried(() => buyTickets(ctx, { playerId: bot.id, amount: String(1 + ctx.rng(5)), key: key() }));
 }
 
 export async function runBotGroups(ctx: Ctx): Promise<void> {
   await fillLobbies(ctx);
   await openNew(ctx);
   await challenges(ctx);
-  await gamble(ctx);
+  await lottery(ctx);
 }

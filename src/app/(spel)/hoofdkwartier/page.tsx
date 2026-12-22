@@ -8,6 +8,7 @@ import { nextSteps, passiveIncome } from "@/game/advice";
 import { wagePerMember } from "@/game/family";
 import { formatDateTime, formatDuration, formatMoney, formatNumber } from "@/game/format";
 import { db } from "@/server/db";
+import { estateOf } from "@/server/estate";
 import { membershipOf } from "@/server/family";
 import { getOverview } from "@/server/overview";
 import { requireSession } from "@/server/web";
@@ -44,6 +45,7 @@ export default async function Headquarters() {
   const position = {
     rankPoints: o.player.rankPoints, cash: o.cash, bank: o.bank, street: pimp?.street ?? 0, windows: pimp?.windows ?? 0,
     wage: member ? wagePerMember(member.family.shares, member.family.wagePerShare, mates) : null, power: o.player.power, home: o.player.home, owned: o.owned,
+    ...(await estateOf(player.id)),
   };
   const income = passiveIncome(position);
   const rank = RANKS[o.rank.index]!;
@@ -87,6 +89,7 @@ export default async function Headquarters() {
               ["Vast inkomen per uur", formatMoney(income.total)],
               ["Pimpen", formatMoney(income.pimp)],
               ["Uurloon familie", formatMoney(income.wage)],
+              ["Spots en land", formatMoney(income.estate)],
               ["Vermogen", formatMoney(o.cash + o.bank)],
             ].map(([k, v]) => (
               <div key={k}>
